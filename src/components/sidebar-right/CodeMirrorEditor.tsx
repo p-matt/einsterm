@@ -1,5 +1,11 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  redo,
+} from '@codemirror/commands';
 import {
   Compartment,
   EditorSelection,
@@ -26,9 +32,10 @@ import {
 } from '../../lib/clipboard';
 import { getLanguageExtension, type CodeLanguageId } from '../../lib/codeLanguages';
 import { createCodeMirrorTheme } from '../../lib/codeMirrorTheme';
-import { findLocalSymbolLine, findReferenceAtPos } from '../../lib/codeReferences';
+import { findReferenceAtPos } from '../../lib/codeReferences';
+import { getEditorSession, saveEditorSession } from '../../lib/editorSessionCache';
 import { findTextMatches, type TextMatchRange } from '../../lib/textSearch';
-import { resolveFileReference } from '../../lib/tauri';
+import { resolveFileReference, type ResolvedReference } from '../../lib/tauri';
 import type { ThemeId } from '../../lib/themes';
 import { openContextMenu } from '../ui/ContextMenu';
 
@@ -58,6 +65,10 @@ interface CodeMirrorEditorProps {
   themeId: ThemeId;
   readOnly: boolean;
   filePath?: string;
+  sessionKey?: string;
+  isActive?: boolean;
+  shouldPersistSession?: () => boolean;
+  initialLine?: number;
   highlightLine?: number;
   highlightTick?: number;
   search?: CodeMirrorSearchSpec;
@@ -67,6 +78,11 @@ interface CodeMirrorEditorProps {
   onSave?: () => void;
   onOpenReference?: (path: string, lineNumber?: number) => void;
 }
+
+const languageComp = new Compartment();
+const themeComp = new Compartment();
+const readOnlyComp = new Compartment();
+const callbacksComp = new Compartment();
 
 const setHighlightLineEffect = StateEffect.define<number | null>();
 const setHoverLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
@@ -163,6 +179,10 @@ export function CodeMirrorEditor({
   themeId,
   readOnly,
   filePath,
+  sessionKey,
+  isActive = true,
+  shouldPersistSession,
+  initialLine,
   highlightLine,
   highlightTick,
   search,
@@ -175,35 +195,41 @@ export function CodeMirrorEditor({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
 
-  const languageCompRef = useRef(new Compartment());
-  const themeCompRef = useRef(new Compartment());
-  const readOnlyCompRef = useRef(new Compartment());
-
   const languageRef = useRef(language);
   const filePathRef = useRef(filePath);
+  const sessionKeyRef = useRef(sessionKey);
+  const shouldPersistSessionRef = useRef(shouldPersistSession);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const onOpenReferenceRef = useRef(onOpenReference);
   const onSearchSummaryRef = useRef(onSearchSummary);
   const prevScrollKeyRef = useRef<string>('');
+  const lastHandledHighlightTickRef = useRef<number | undefined>(undefined);
+  const lastScrollRef = useRef<{ top: number; left: number }>({ top: 0, left: 0 });
+  const refCacheRef = useRef<Map<string, ResolvedReference | null>>(new Map());
   languageRef.current = language;
   filePathRef.current = filePath;
+  sessionKeyRef.current = sessionKey;
+  shouldPersistSessionRef.current = shouldPersistSession;
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   onOpenReferenceRef.current = onOpenReference;
   onSearchSummaryRef.current = onSearchSummary;
 
-  // Create EditorView once on mount.
+  // Clear reference resolution cache when file path or document text changes externally.
+  useEffect(() => {
+    refCacheRef.current.clear();
+  }, [filePath, value]);
+
+  // Create or restore EditorView once on mount.
   useEffect(() => {
     const host = containerRef.current;
     if (!host) return;
 
-    const languageComp = languageCompRef.current;
-    const themeComp = themeCompRef.current;
-    const readOnlyComp = readOnlyCompRef.current;
-
     let lastCoords: { x: number; y: number } | null = null;
     let activeHover: { from: number; to: number } | null = null;
+    let hoverSeq = 0;
+    let destroyed = false;
 
     const setHoverRange = (
       targetView: EditorView,
@@ -219,143 +245,307 @@ export function CodeMirrorEditor({
       targetView.dispatch({ effects: setHoverLinkEffect.of(next) });
     };
 
+    const getHitAtCoords = (
+      targetView: EditorView,
+      coords: { x: number; y: number },
+    ) => {
+      const pos = targetView.posAtCoords(coords);
+      if (pos === null) return null;
+      const line = targetView.state.doc.lineAt(pos);
+      if (pos === line.to) {
+        const endCoords = targetView.coordsAtPos(pos);
+        if (endCoords && coords.x > endCoords.right + 8) {
+          return null;
+        }
+      }
+      return findReferenceAtPos(
+        targetView.state.doc.toString(),
+        pos,
+        languageRef.current,
+      );
+    };
+
+    const makeRefCacheKey = (sourceFile: string, kind: string, specifier: string, symbol: string | null) =>
+      `${sourceFile}|${kind}|${specifier}|${symbol ?? ''}`;
+
     const updateHoverAtCoords = (
       targetView: EditorView,
       coords: { x: number; y: number } | null,
       modifierActive: boolean,
     ) => {
+      hoverSeq += 1;
+      const seq = hoverSeq;
       if (!modifierActive || !coords) {
         setHoverRange(targetView, null);
         return;
       }
-      const pos = targetView.posAtCoords(coords);
-      if (pos === null) {
+      const hit = getHitAtCoords(targetView, coords);
+      if (!hit) {
         setHoverRange(targetView, null);
         return;
       }
-      const hit = findReferenceAtPos(
-        targetView.state.doc.toString(),
-        pos,
-        languageRef.current,
-      );
-      setHoverRange(targetView, hit ? { from: hit.from, to: hit.to } : null);
+      if (hit.kind === 'local') {
+        setHoverRange(
+          targetView,
+          hit.localLine ? { from: hit.from, to: hit.to } : null,
+        );
+        return;
+      }
+      const sourceFile = filePathRef.current;
+      if (!hit.specifier || !sourceFile) {
+        setHoverRange(targetView, null);
+        return;
+      }
+      const cacheKey = makeRefCacheKey(sourceFile, hit.kind, hit.specifier, hit.symbol);
+      if (refCacheRef.current.has(cacheKey)) {
+        const cached = refCacheRef.current.get(cacheKey);
+        setHoverRange(targetView, cached?.path ? { from: hit.from, to: hit.to } : null);
+        return;
+      }
+
+      setHoverRange(targetView, null);
+      void resolveFileReference({
+        sourceFile,
+        specifier: hit.specifier,
+        symbol: hit.symbol,
+        kind: hit.kind,
+      })
+        .then((resolved) => {
+          const normalized = resolved?.path ? resolved : null;
+          refCacheRef.current.set(cacheKey, normalized);
+          if (destroyed || hoverSeq !== seq) return;
+          setHoverRange(
+            targetView,
+            normalized ? { from: hit.from, to: hit.to } : null,
+          );
+        })
+        .catch(() => {
+          refCacheRef.current.set(cacheKey, null);
+          if (!destroyed && hoverSeq === seq) {
+            setHoverRange(targetView, null);
+          }
+        });
     };
 
-    const state = EditorState.create({
-      doc: value,
-      extensions: [
-        lineNumbers(),
-        highlightSpecialChars(),
-        history(),
-        drawSelection(),
-        highlightActiveLine(),
-        highlightActiveLineGutter(),
-        highlightLineField,
-        searchHighlightField,
-        hoverLinkField,
-        languageComp.of(getLanguageExtension(language)),
-        themeComp.of(createCodeMirrorTheme(themeId)),
-        readOnlyComp.of([
-          EditorState.readOnly.of(readOnly),
-          EditorView.editable.of(!readOnly),
-        ]),
-        keymap.of([
-          ...defaultKeymap,
-          ...historyKeymap,
-          indentWithTab,
-          {
-            key: 'Mod-s',
-            run: () => {
-              onSaveRef.current?.();
-              return true;
-            },
+    const callbackExtensions = [
+      keymap.of([
+        {
+          key: 'Mod-s',
+          run: () => {
+            onSaveRef.current?.();
+            return true;
           },
-        ]),
-        EditorView.domEventHandlers({
-          mousemove(event, targetView) {
-            lastCoords = { x: event.clientX, y: event.clientY };
-            updateHoverAtCoords(targetView, lastCoords, isNavModifier(event));
+        },
+      ]),
+      EditorView.domEventHandlers({
+        mousemove(event, targetView) {
+          lastCoords = { x: event.clientX, y: event.clientY };
+          updateHoverAtCoords(targetView, lastCoords, isNavModifier(event));
+          return false;
+        },
+        mouseleave(_event, targetView) {
+          lastCoords = null;
+          setHoverRange(targetView, null);
+          return false;
+        },
+        mousedown(event, targetView) {
+          if (event.button !== 0 || !isNavModifier(event)) {
             return false;
-          },
-          mouseleave(_event, targetView) {
-            lastCoords = null;
-            setHoverRange(targetView, null);
-            return false;
-          },
-          mousedown(event, targetView) {
-            if (event.button !== 0 || !isNavModifier(event)) {
+          }
+          const hit = getHitAtCoords(targetView, {
+            x: event.clientX,
+            y: event.clientY,
+          });
+          if (!hit) return false;
+
+          if (hit.kind === 'local') {
+            const lineNum = hit.localLine;
+            if (!lineNum || lineNum < 1 || lineNum > targetView.state.doc.lines) {
               return false;
             }
-            const pos = targetView.posAtCoords({
-              x: event.clientX,
-              y: event.clientY,
+            event.preventDefault();
+            setHoverRange(targetView, null);
+            const line = targetView.state.doc.line(lineNum);
+            targetView.dispatch({
+              selection: { anchor: line.from },
+              effects: [
+                setHighlightLineEffect.of(lineNum),
+                EditorView.scrollIntoView(line.from, { y: 'center' }),
+              ],
             });
-            if (pos === null) return false;
+            targetView.focus();
+            return true;
+          }
 
-            const docText = targetView.state.doc.toString();
-            const hit = findReferenceAtPos(docText, pos, languageRef.current);
-            if (!hit) return false;
+          if (hit.specifier && filePathRef.current) {
+            const sourceFile = filePathRef.current;
+            const cacheKey = makeRefCacheKey(
+              sourceFile,
+              hit.kind,
+              hit.specifier,
+              hit.symbol,
+            );
+            if (refCacheRef.current.has(cacheKey)) {
+              const cached = refCacheRef.current.get(cacheKey);
+              if (!cached?.path) {
+                return false;
+              }
+              event.preventDefault();
+              setHoverRange(targetView, null);
+              onOpenReferenceRef.current?.(
+                cached.path,
+                cached.lineNumber ?? undefined,
+              );
+              return true;
+            }
 
             event.preventDefault();
             setHoverRange(targetView, null);
-
-            if (hit.kind === 'local') {
-              if (hit.symbol) {
-                const lineNum = findLocalSymbolLine(
-                  docText,
-                  hit.symbol,
-                  languageRef.current,
-                );
-                if (lineNum && lineNum >= 1 && lineNum <= targetView.state.doc.lines) {
-                  const line = targetView.state.doc.line(lineNum);
-                  targetView.dispatch({
-                    selection: { anchor: line.from },
-                    effects: [
-                      setHighlightLineEffect.of(lineNum),
-                      EditorView.scrollIntoView(line.from, { y: 'center' }),
-                    ],
-                  });
-                  targetView.focus();
+            void resolveFileReference({
+              sourceFile,
+              specifier: hit.specifier,
+              symbol: hit.symbol,
+              kind: hit.kind,
+            })
+              .then((resolved) => {
+                const normalized = resolved?.path ? resolved : null;
+                refCacheRef.current.set(cacheKey, normalized);
+                if (normalized?.path) {
+                  onOpenReferenceRef.current?.(
+                    normalized.path,
+                    normalized.lineNumber ?? undefined,
+                  );
                 }
-              }
-              return true;
-            }
-
-            if (hit.specifier && filePathRef.current) {
-              const sourceFile = filePathRef.current;
-              void resolveFileReference({
-                sourceFile,
-                specifier: hit.specifier,
-                symbol: hit.symbol,
-                kind: hit.kind,
               })
-                .then((resolved) => {
-                  if (resolved?.path) {
-                    onOpenReferenceRef.current?.(
-                      resolved.path,
-                      resolved.lineNumber ?? undefined,
-                    );
-                  }
-                })
-                .catch(() => {});
-            }
-
+              .catch(() => {
+                refCacheRef.current.set(cacheKey, null);
+              });
             return true;
-          },
-        }),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            onChangeRef.current?.(update.state.doc.toString());
           }
-        }),
-      ],
-    });
 
-    const view = new EditorView({
-      state,
-      parent: host,
-    });
+          return false;
+        },
+      }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          onChangeRef.current?.(update.state.doc.toString());
+        }
+      }),
+    ];
+
+    const cached = sessionKeyRef.current
+      ? getEditorSession(sessionKeyRef.current)
+      : undefined;
+
+    let view: EditorView;
+    let restoreScrollRafId: number | null = null;
+
+    if (cached) {
+      view = new EditorView({
+        state: cached.state,
+        parent: host,
+      });
+      lastHandledHighlightTickRef.current = cached.lastHighlightTick;
+      lastScrollRef.current = { top: cached.scrollTop, left: cached.scrollLeft };
+
+      const effects: StateEffect<unknown>[] = [
+        callbacksComp.reconfigure(callbackExtensions),
+        languageComp.reconfigure(getLanguageExtension(language)),
+        themeComp.reconfigure(createCodeMirrorTheme(themeId)),
+        readOnlyComp.reconfigure([
+          EditorState.readOnly.of(readOnly),
+          EditorView.editable.of(!readOnly),
+        ]),
+      ];
+
+      const currentDoc = view.state.doc.toString();
+      if (currentDoc !== value) {
+        view.dispatch({
+          changes: { from: 0, to: currentDoc.length, insert: value },
+          effects,
+        });
+      } else {
+        view.dispatch({ effects });
+      }
+
+      const pendingJump = Boolean(
+        highlightLine && highlightTick !== cached.lastHighlightTick,
+      );
+      if (!pendingJump) {
+        view.scrollDOM.scrollTop = cached.scrollTop;
+        view.scrollDOM.scrollLeft = cached.scrollLeft;
+        restoreScrollRafId = requestAnimationFrame(() => {
+          if (!destroyed && viewRef.current === view) {
+            view.scrollDOM.scrollTop = cached.scrollTop;
+            view.scrollDOM.scrollLeft = cached.scrollLeft;
+          }
+        });
+      }
+    } else {
+      const state = EditorState.create({
+        doc: value,
+        extensions: [
+          lineNumbers(),
+          highlightSpecialChars(),
+          history(),
+          drawSelection(),
+          highlightActiveLine(),
+          highlightActiveLineGutter(),
+          highlightLineField,
+          searchHighlightField,
+          hoverLinkField,
+          languageComp.of(getLanguageExtension(language)),
+          themeComp.of(createCodeMirrorTheme(themeId)),
+          readOnlyComp.of([
+            EditorState.readOnly.of(readOnly),
+            EditorView.editable.of(!readOnly),
+          ]),
+          keymap.of([
+            { key: 'Mod-y', run: redo, preventDefault: true },
+            { key: 'Mod-Shift-z', run: redo, preventDefault: true },
+            ...defaultKeymap,
+            ...historyKeymap,
+            indentWithTab,
+          ]),
+          callbacksComp.of(callbackExtensions),
+        ],
+      });
+
+      view = new EditorView({
+        state,
+        parent: host,
+      });
+
+      if (initialLine && initialLine >= 1 && initialLine <= view.state.doc.lines) {
+        const line = view.state.doc.line(initialLine);
+        view.dispatch({
+          selection: { anchor: line.from },
+          effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+        });
+        restoreScrollRafId = requestAnimationFrame(() => {
+          if (!destroyed && viewRef.current === view && line.from <= view.state.doc.length) {
+            view.dispatch({
+              effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+            });
+            if (!search?.open) {
+              view.focus();
+            }
+          }
+        });
+      }
+    }
+
     viewRef.current = view;
+
+    const handleScroll = () => {
+      if (view.scrollDOM.clientHeight > 0) {
+        lastScrollRef.current = {
+          top: view.scrollDOM.scrollTop,
+          left: view.scrollDOM.scrollLeft,
+        };
+      }
+    };
+    view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true });
 
     if (editorHandleRef) {
       editorHandleRef.current = {
@@ -387,18 +577,57 @@ export function CodeMirrorEditor({
     window.addEventListener('blur', handleBlur);
 
     return () => {
+      destroyed = true;
+      hoverSeq += 1;
+      if (restoreScrollRafId !== null) {
+        cancelAnimationFrame(restoreScrollRafId);
+      }
+      view.scrollDOM.removeEventListener('scroll', handleScroll);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
       if (editorHandleRef) {
         editorHandleRef.current = null;
       }
+
+      const activeSessionKey = sessionKeyRef.current;
+      const persist = shouldPersistSessionRef.current?.() ?? true;
+      if (activeSessionKey && persist) {
+        const isVisible = view.scrollDOM.clientHeight > 0;
+        saveEditorSession(activeSessionKey, {
+          state: view.state,
+          scrollTop: isVisible
+            ? view.scrollDOM.scrollTop
+            : lastScrollRef.current.top,
+          scrollLeft: isVisible
+            ? view.scrollDOM.scrollLeft
+            : lastScrollRef.current.left,
+          lastHighlightTick: lastHandledHighlightTickRef.current,
+        });
+      }
+
+      refCacheRef.current.clear();
       view.destroy();
       viewRef.current = null;
     };
     // Initial configuration is synced dynamically through compartments below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Re-measure and restore scroll when returning from hidden tab state (`display: none`).
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !isActive) return;
+    view.requestMeasure();
+    const { top, left } = lastScrollRef.current;
+    const rafId = requestAnimationFrame(() => {
+      if (viewRef.current === view && view.scrollDOM.clientHeight > 0) {
+        view.scrollDOM.scrollTop = top;
+        view.scrollDOM.scrollLeft = left;
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [isActive]);
 
   // Sync external document content without resetting cursor during active typing.
   useEffect(() => {
@@ -417,7 +646,7 @@ export function CodeMirrorEditor({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: languageCompRef.current.reconfigure(getLanguageExtension(language)),
+      effects: languageComp.reconfigure(getLanguageExtension(language)),
     });
   }, [language]);
 
@@ -426,7 +655,7 @@ export function CodeMirrorEditor({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: themeCompRef.current.reconfigure(createCodeMirrorTheme(themeId)),
+      effects: themeComp.reconfigure(createCodeMirrorTheme(themeId)),
     });
   }, [themeId]);
 
@@ -435,7 +664,7 @@ export function CodeMirrorEditor({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: readOnlyCompRef.current.reconfigure([
+      effects: readOnlyComp.reconfigure([
         EditorState.readOnly.of(readOnly),
         EditorView.editable.of(!readOnly),
       ]),
@@ -446,20 +675,41 @@ export function CodeMirrorEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    if (!highlightLine) {
+      lastHandledHighlightTickRef.current = undefined;
+      view.dispatch({
+        effects: setHighlightLineEffect.of(null),
+      });
+      return;
+    }
+
+    if (highlightTick !== undefined && highlightTick === lastHandledHighlightTickRef.current) {
+      return;
+    }
+
     const docLines = view.state.doc.lines;
-    if (highlightLine && highlightLine >= 1 && highlightLine <= docLines) {
+    if (highlightLine >= 1 && highlightLine <= docLines) {
+      lastHandledHighlightTickRef.current = highlightTick;
       const line = view.state.doc.line(highlightLine);
       view.dispatch({
+        selection: { anchor: line.from },
         effects: [
           setHighlightLineEffect.of(highlightLine),
           EditorView.scrollIntoView(line.from, { y: 'center' }),
         ],
       });
-    } else {
-      view.dispatch({
-        effects: setHighlightLineEffect.of(null),
+      const rafId = requestAnimationFrame(() => {
+        if (viewRef.current === view && line.from <= view.state.doc.length) {
+          view.dispatch({
+            effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+          });
+        }
       });
+      return () => cancelAnimationFrame(rafId);
     }
+    view.dispatch({
+      effects: setHighlightLineEffect.of(null),
+    });
   }, [highlightLine, highlightTick, value]);
 
   // Sync in-editor FindBar highlights and scroll to active match on search navigation.

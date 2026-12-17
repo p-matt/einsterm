@@ -11,6 +11,7 @@ export interface ThemeDefinition {
   appBg: string;
   topbarBg: string;
   panelBg: string;
+  modalBg: string;
   termBg: string;
   termHeaderBg: string;
   termHeaderFocusedBg: string;
@@ -39,6 +40,7 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
     appBg: 'bg-[#0B0C0E] text-zinc-100',
     topbarBg: 'bg-[#111318] border-[#22252D]',
     panelBg: 'bg-[#13151A] border-[#22252D]',
+    modalBg: 'bg-[#13151A] border-[#22252D]',
     termBg: 'bg-[#0E1014]',
     termHeaderBg: 'bg-[#151820] border-[#22252D]',
     termHeaderFocusedBg: 'bg-[#1B1F2A] border-[#282C38]',
@@ -93,6 +95,7 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
     appBg: 'bg-[#F6F7F9] text-zinc-900',
     topbarBg: 'bg-white border-zinc-200/90',
     panelBg: 'bg-white border-zinc-200/90',
+    modalBg: 'bg-white border-zinc-200/90',
     termBg: 'bg-white shadow-xs',
     termHeaderBg: 'bg-[#F8F9FB] border-zinc-200/90',
     termHeaderFocusedBg: 'bg-[#ECEFF4] border-zinc-300/90',
@@ -144,9 +147,10 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
     isDark: true,
     swatch: 'from-blue-600/60 via-sky-500/50 to-cyan-500/50',
     appBg: 'bg-[#080B14]/25 text-white',
-    topbarBg: 'bg-white/[0.06] backdrop-blur-xl border-white/[0.12] border-t-white/[0.20]',
-    panelBg: 'bg-[#0B101D]/55 backdrop-blur-xl border-white/[0.12]',
-    termBg: 'bg-[#080B14]/45 backdrop-blur-xl',
+    topbarBg: 'bg-white/[0.06] backdrop-blur-md border-white/[0.12] border-t-white/[0.20]',
+    panelBg: 'bg-[#0B101D]/55 backdrop-blur-md border-white/[0.12]',
+    modalBg: 'bg-[#0C1221]/92 border-white/[0.15]',
+    termBg: 'bg-[#080B14]/45 backdrop-blur-md',
     termHeaderBg: 'bg-white/[0.06] border-white/[0.10] border-t-white/[0.18]',
     termHeaderFocusedBg: 'bg-white/[0.12] border-white/[0.16] border-t-white/[0.24]',
     emptyCardBg:
@@ -200,6 +204,7 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
     appBg: 'bg-[#0F111A] text-[#C8D3F5]',
     topbarBg: 'bg-[#161925] border-[#252A3F]',
     panelBg: 'bg-[#161925] border-[#252A3F]',
+    modalBg: 'bg-[#161925] border-[#252A3F]',
     termBg: 'bg-[#121520]',
     termHeaderBg: 'bg-[#1A1E2E] border-[#252A3F]',
     termHeaderFocusedBg: 'bg-[#222840] border-[#303756]',

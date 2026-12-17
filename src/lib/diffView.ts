@@ -1,8 +1,50 @@
 import type { DiffLine } from './tauri';
 
+export const DIFF_EXPAND_STEP = 100;
+
+export type DiffExpanderPosition = 'top' | 'middle' | 'bottom';
+
 export type DiffRenderItem =
   | { kind: 'line'; line: DiffLine; index: number }
-  | { kind: 'expander'; start: number; end: number; count: number; key: string };
+  | {
+      kind: 'expander';
+      start: number;
+      end: number;
+      count: number;
+      key: string;
+      position: DiffExpanderPosition;
+    };
+
+export function getExpandSubRange(
+  start: number,
+  end: number,
+  direction: 'down' | 'up' | 'all',
+  step = DIFF_EXPAND_STEP,
+): { from: number; to: number } {
+  if (direction === 'all' || end - start + 1 <= step) {
+    return { from: start, to: end };
+  }
+  if (direction === 'down') {
+    return { from: start, to: Math.min(end, start + step - 1) };
+  }
+  return { from: Math.max(start, end - step + 1), to: end };
+}
+
+export function getSearchRevealRange(
+  start: number,
+  end: number,
+  targetIndex: number,
+  radius = 15,
+  step = DIFF_EXPAND_STEP,
+): { from: number; to: number } {
+  if (end - start + 1 <= step) {
+    return { from: start, to: end };
+  }
+  return {
+    from: Math.max(start, targetIndex - radius),
+    to: Math.min(end, targetIndex + radius),
+  };
+}
 
 /**
  * Collapses long unchanged context runs into clickable GitHub-style expander rows
@@ -53,12 +95,19 @@ export function buildDiffRenderItems(
       const start = idx;
       while (idx < lines.length && !visible[idx]) idx++;
       const end = idx - 1;
+      const position: DiffExpanderPosition =
+        start === 0 && end < lines.length - 1
+          ? 'top'
+          : start > 0 && end === lines.length - 1
+            ? 'bottom'
+            : 'middle';
       items.push({
         kind: 'expander',
         start,
         end,
         count: end - start + 1,
         key: `${start}-${end}`,
+        position,
       });
     }
   }

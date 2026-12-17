@@ -137,7 +137,7 @@ function getXtermDimensions(terminal: Terminal): XtermRenderDimensions | null {
 
 const DEFAULT_SCROLLBACK = 5000;
 const TERMINAL_FONT_FAMILY =
-  '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace';
+  '"Cascadia Code", "JetBrains Mono", "Fira Code", "SF Mono", Menlo, Monaco, Consolas, "Courier New", monospace';
 const TERMINAL_PROTOCOL_REPLY_RE =
   /^(?:\x1b\[[\d;?]*[Rcn]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/;
 
@@ -1442,7 +1442,7 @@ export function TerminalPane({
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
 
-    if (initialThemeIdRef.current !== 'glass') {
+    if (!IS_MAC && initialThemeIdRef.current !== 'glass') {
       attachWebglAddon(terminal);
     }
 
@@ -1652,8 +1652,9 @@ export function TerminalPane({
     const terminal = terminalRef.current;
     if (!terminal) return;
     const isGlass = theme.id === 'glass';
+    const useWebgl = !IS_MAC && !isGlass;
     terminal.options.allowTransparency = isGlass;
-    if (isGlass) {
+    if (!useWebgl) {
       detachWebglAddon();
     } else if (!webglAddonRef.current) {
       attachWebglAddon(terminal);

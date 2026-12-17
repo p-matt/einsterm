@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pin } from 'lucide-react';
 import type { HistoryEntry, HistoryPaletteScope } from '../../lib/tauri';
 import type { ThemeDefinition } from '../../lib/themes';
@@ -127,6 +127,9 @@ export function PromptHistoryPopover({
   const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const hoveredByPointerRef = useRef(false);
+  const [pointerActive, setPointerActive] = useState(false);
 
   const placeAbove = shouldPlacePopoverAbove(anchor);
 
@@ -139,11 +142,40 @@ export function PromptHistoryPopover({
   }, [highlightQuery, entries.length]);
 
   useEffect(() => {
+    if (!hoveredByPointerRef.current) {
+      setPointerActive(false);
+    }
+    hoveredByPointerRef.current = false;
     const el = rowRefs.current[selectedIndex];
     if (el) {
       el.scrollIntoView({ block: 'nearest' });
     }
   }, [selectedIndex]);
+
+  const handleRowMouseMove = (
+    idx: number,
+    e: React.MouseEvent<HTMLDivElement>,
+  ) => {
+    const prev = lastPointerRef.current;
+    if (!prev) {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (
+      Math.abs(e.clientX - prev.x) < 2 &&
+      Math.abs(e.clientY - prev.y) < 2
+    ) {
+      return;
+    }
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    if (!pointerActive) {
+      setPointerActive(true);
+    }
+    if (idx !== selectedIndex) {
+      hoveredByPointerRef.current = true;
+      onHoverIndex(idx);
+    }
+  };
 
   useEffect(() => {
     const handleOutsideMouseDown = (e: MouseEvent) => {
@@ -238,10 +270,10 @@ export function PromptHistoryPopover({
                 }}
                 role="option"
                 aria-selected={isSelected}
-                onMouseEnter={() => onHoverIndex(idx)}
+                onMouseMove={(e) => handleRowMouseMove(idx, e)}
                 onClick={(e) => onSelect(entry.command, e.shiftKey)}
                 className={`px-2.5 py-0.5 min-h-[24px] rounded-md flex items-center gap-2 cursor-pointer transition-colors ${
-                  isSelected ? rowSelectedClass : rowHoverClass
+                  isSelected ? rowSelectedClass : pointerActive ? rowHoverClass : ''
                 }`}
               >
                 <span

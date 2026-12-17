@@ -68,6 +68,36 @@ fn disable_browser_accelerator_keys(window: &tauri::WebviewWindow) {
     });
 }
 
+fn build_app_window(
+    app: &tauri::AppHandle,
+    label: &str,
+    title: &str,
+    url: tauri::WebviewUrl,
+) -> Result<tauri::WebviewWindow, String> {
+    let builder = tauri::WebviewWindowBuilder::new(app, label, url)
+        .title(title)
+        .inner_size(1200.0, 780.0)
+        .min_inner_size(640.0, 400.0)
+        .shadow(true)
+        .transparent(true)
+        .decorations(cfg!(target_os = "macos"))
+        .disable_drag_drop_handler();
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    let window = builder
+        .build()
+        .map_err(|err| format!("Failed to create window '{label}': {err}"))?;
+
+    #[cfg(target_os = "windows")]
+    disable_browser_accelerator_keys(&window);
+
+    Ok(window)
+}
+
 /// Opens a saved workspace profile in a new independent native Tauri window.
 #[tauri::command]
 async fn open_profile_window(app: tauri::AppHandle, profile_id: String) -> Result<(), String> {
@@ -82,29 +112,11 @@ async fn open_profile_window(app: tauri::AppHandle, profile_id: String) -> Resul
     .map_err(|err| format!("Failed to load profile: {err}"))??;
 
     let label = format!("einsterm-{}", uuid::Uuid::new_v4().simple());
+    let title = format!("EinsTerm — {}", profile.name);
     let url_path = format!("index.html?profile={}", profile.id);
     let url = tauri::WebviewUrl::App(std::path::PathBuf::from(url_path));
 
-    let builder = tauri::WebviewWindowBuilder::new(&app, label, url)
-        .title(format!("EinsTerm — {}", profile.name))
-        .inner_size(1200.0, 780.0)
-        .min_inner_size(640.0, 400.0)
-        .shadow(true)
-        .transparent(true)
-        .decorations(cfg!(target_os = "macos"))
-        .disable_drag_drop_handler();
-
-    #[cfg(target_os = "macos")]
-    let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay);
-
-    let window = builder
-        .build()
-        .map_err(|err| format!("Failed to open profile window: {err}"))?;
-
-    #[cfg(target_os = "windows")]
-    disable_browser_accelerator_keys(&window);
-    #[cfg(not(target_os = "windows"))]
-    let _ = window;
+    build_app_window(&app, &label, &title, url)?;
 
     Ok(())
 }
@@ -116,17 +128,9 @@ pub fn run() {
         .manage(FsWatcherManager::new())
         .manage(HistoryManager::new())
         .setup(|app| {
-            #[cfg(target_os = "windows")]
-            if let Some(window) = app.get_webview_window("main") {
-                disable_browser_accelerator_keys(&window);
-            }
-            #[cfg(target_os = "macos")]
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_decorations(true);
-                let _ = window.set_title_bar_style(tauri::TitleBarStyle::Overlay);
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-            let _ = app;
+            let main_url = tauri::WebviewUrl::App(std::path::PathBuf::from("index.html"));
+            build_app_window(app.handle(), "main", "EinsTerm", main_url)
+                .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

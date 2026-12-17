@@ -88,6 +88,7 @@ export interface GeneralSettings {
   historyMaxEntries: number;
   includeNativeShellHistory: boolean;
   ignoreSpacePrefixed: boolean;
+  restoreOpenProfiles: boolean;
 }
 
 export interface AppConfig {
@@ -96,6 +97,8 @@ export interface AppConfig {
   profiles: WorkspaceProfile[];
   general: GeneralSettings;
   onboardingDismissed: boolean;
+  lastSessionProfileIds?: string[];
+  lastActiveProfileId?: string | null;
 }
 
 export interface LoadedAppConfig extends AppConfig {

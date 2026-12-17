@@ -192,14 +192,16 @@ export function SetupGuideModal({ theme }: SetupGuideModalProps) {
   return (
     <div
       onClick={handleCloseForNow}
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        theme.id === 'glass' ? 'bg-black/50' : 'bg-black/45 backdrop-blur-[2px]'
+      }`}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Setup Guide"
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-2xl h-[min(600px,88vh)] rounded-2xl border shadow-2xl overflow-hidden flex flex-col ${theme.panelBg}`}
+        className={`w-full max-w-2xl h-[min(600px,88vh)] rounded-2xl border shadow-2xl overflow-hidden flex flex-col ${theme.modalBg}`}
       >
         {/* Top Header + Stepper */}
         <div
@@ -349,7 +351,9 @@ export function SetupGuideModal({ theme }: SetupGuideModalProps) {
 
               {/* Live Terminal Preview */}
               <div
-                className={`rounded-xl border overflow-hidden ${theme.border} ${theme.termBg}`}
+                className={`rounded-xl border overflow-hidden ${theme.border} ${
+                  theme.id === 'glass' ? 'bg-[#080B14]/65' : theme.termBg
+                }`}
                 style={{
                   backgroundColor:
                     theme.id === 'glass' ? undefined : xtermPreview.background,

@@ -1,6 +1,6 @@
 {
   "name": "einsterm",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Fast, local-first multi-terminal workspace built with Tauri v2, Rust, and React.",
   "license": "MIT",
   "homepage": "https://github.com/p-matt/einsterm",

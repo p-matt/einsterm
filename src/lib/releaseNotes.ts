@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.1.1';
 
 export type ReleaseChangeKind = 'new' | 'improved' | 'fixed';
 
@@ -18,12 +18,53 @@ export interface ReleaseNoteEntry {
 
 export const RELEASE_NOTES: readonly ReleaseNoteEntry[] = [
   {
+    version: '0.1.1',
+    date: '2026-12-17',
+    title: 'macOS Polish & Editor Improvements',
+    summary:
+      'macOS visual and performance fixes, session restore for active profiles, progressive diff expansion, and preserved editor history.',
+    isLatest: true,
+    changes: [
+      {
+        kind: 'new',
+        text: 'Reopen active profile tabs automatically on launch (enabled by default in General settings).',
+      },
+      {
+        kind: 'new',
+        text: 'Copy selected terminal text directly with Ctrl+C / Cmd+C.',
+      },
+      {
+        kind: 'improved',
+        text: 'Progressive diff expansion (100 lines max per click) and synced scroll position when switching from diff view to Edit mode.',
+      },
+      {
+        kind: 'improved',
+        text: 'Preserved undo/redo history (Ctrl/Cmd+Z & Y), cursor, and scroll position across Files tab switches.',
+      },
+      {
+        kind: 'improved',
+        text: 'Faster Liquid Glass settings navigation and hidden macOS overlay title text in the header.',
+      },
+      {
+        kind: 'fixed',
+        text: 'macOS Obsidian shell border seam and Midnight terminal font rendering glitches.',
+      },
+      {
+        kind: 'fixed',
+        text: 'Ctrl/Cmd+Click go-to-definition accuracy (tsconfig aliases, barrel re-exports, Rust paths) with no dead link cursors.',
+      },
+      {
+        kind: 'fixed',
+        text: 'Stationary mouse pointer no longer overrides Up/Down keyboard navigation in command history popups.',
+      },
+    ],
+  },
+  {
     version: '0.1.0',
     date: '2026-12-17',
     title: 'Initial Release',
     summary:
       'Local-first multi-terminal workspace with discrete grid layouts, integrated file/Git inspector, and custom profiles.',
-    isLatest: true,
     changes: [
       {
         kind: 'new',

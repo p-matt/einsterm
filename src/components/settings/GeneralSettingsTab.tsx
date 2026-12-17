@@ -119,6 +119,30 @@ export function GeneralSettingsTab({ theme }: GeneralSettingsTabProps) {
         <h3
           className={`text-[10px] font-semibold uppercase tracking-wider pb-1 ${theme.mutedText}`}
         >
+          Session
+        </h3>
+        <div className="space-y-0.5">
+          <SettingRow
+            label="Reopen Active Profiles on Launch"
+            description="Automatically restore open profile tabs from your previous session when launching EinsTerm."
+            theme={theme}
+          >
+            <ToggleSwitch
+              checked={generalSettings.restoreOpenProfiles}
+              label="Reopen Active Profiles on Launch"
+              theme={theme}
+              onChange={(restoreOpenProfiles) =>
+                updateGeneralSettings({ restoreOpenProfiles })
+              }
+            />
+          </SettingRow>
+        </div>
+      </section>
+
+      <section className="space-y-1">
+        <h3
+          className={`text-[10px] font-semibold uppercase tracking-wider pb-1 ${theme.mutedText}`}
+        >
           Terminal
         </h3>
         <div className="space-y-0.5">

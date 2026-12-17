@@ -213,7 +213,9 @@ export function InteractiveGridPicker({
               className={`relative rounded-lg border p-2 flex flex-col justify-between cursor-pointer transition-all overflow-hidden ${
                 isSelected
                   ? 'border-blue-500 bg-blue-500/15 ring-1 ring-blue-500/35'
-                  : `${theme.border} ${theme.panelBg} hover:border-blue-400/50`
+                  : theme.id === 'glass'
+                    ? 'border-white/[0.14] bg-white/[0.06] hover:border-blue-400/50'
+                    : `${theme.border} ${theme.panelBg} hover:border-blue-400/50`
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -258,7 +260,11 @@ export function InteractiveGridPicker({
               gridRow: `${row + 1} / span 1`,
             }}
             title={`Add terminal at [${col}, ${row}]`}
-            className={`rounded-lg border border-dashed flex items-center justify-center transition-colors cursor-pointer ${theme.emptyCardBg}`}
+            className={`rounded-lg border border-dashed flex items-center justify-center transition-colors cursor-pointer ${
+              theme.id === 'glass'
+                ? 'bg-white/[0.03] border-white/[0.12] hover:border-white/[0.24] hover:bg-white/[0.07]'
+                : theme.emptyCardBg
+            }`}
           >
             <Plus className="w-4 h-4 opacity-55" />
           </button>

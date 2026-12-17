@@ -110,6 +110,13 @@
 .xterm {
   height: 100%;
   width: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeSpeed;
+}
+
+.xterm .xterm-screen {
+  background-color: transparent !important;
 }
 
 .xterm .xterm-viewport {

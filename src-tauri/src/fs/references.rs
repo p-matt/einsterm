@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -130,6 +131,61 @@ fn strip_jsonc_comments(input: &str) -> String {
     out
 }
 
+fn strip_jsonc_trailing_commas(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let len = chars.len();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while i < len {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+
+        if c == '"' {
+            in_string = true;
+            out.push(c);
+            i += 1;
+            continue;
+        }
+
+        if c == ',' {
+            let mut j = i + 1;
+            while j < len && chars[j].is_whitespace() {
+                j += 1;
+            }
+            if j < len && (chars[j] == '}' || chars[j] == ']') {
+                i += 1;
+                continue;
+            }
+        }
+
+        out.push(c);
+        i += 1;
+    }
+
+    out
+}
+
+fn parse_jsonc_file(path: &Path) -> Option<serde_json::Value> {
+    let raw = fs::read_to_string(path).ok()?;
+    let without_comments = strip_jsonc_comments(&raw);
+    let cleaned = strip_jsonc_trailing_commas(&without_comments);
+    serde_json::from_str(&cleaned).ok()
+}
+
 fn probe_js_file(base: &Path) -> Option<PathBuf> {
     if base.is_file() {
         return Some(base.to_path_buf());
@@ -185,50 +241,146 @@ fn match_tsconfig_pattern(pattern: &str, specifier: &str) -> Option<String> {
     None
 }
 
+struct TsConfigOptions {
+    base_dir: Option<PathBuf>,
+    paths: Vec<(String, Vec<String>)>,
+}
+
+fn load_tsconfig_options(config_path: &Path, depth: usize, visited: &mut HashSet<PathBuf>) -> Option<TsConfigOptions> {
+    if depth > 4 {
+        return None;
+    }
+    let canon = fs::canonicalize(config_path).unwrap_or_else(|_| config_path.to_path_buf());
+    if !visited.insert(canon) {
+        return None;
+    }
+
+    let parsed = parse_jsonc_file(config_path)?;
+    let config_dir = config_path.parent()?;
+
+    let mut inherited = None;
+    if let Some(extends_val) = parsed.get("extends").and_then(|v| v.as_str()) {
+        let trimmed = extends_val.trim();
+        if trimmed.starts_with('.') {
+            let candidate = config_dir.join(trimmed);
+            let ext_path = if candidate.is_file() {
+                Some(candidate)
+            } else {
+                let with_json = candidate.with_extension("json");
+                with_json.is_file().then_some(with_json)
+            };
+            if let Some(path) = ext_path {
+                inherited = load_tsconfig_options(&path, depth + 1, visited);
+            }
+        }
+    }
+
+    let mut base_dir = inherited.as_ref().and_then(|opt| opt.base_dir.clone());
+    let mut paths = inherited.map(|opt| opt.paths).unwrap_or_default();
+
+    if let Some(compiler_options) = parsed.get("compilerOptions") {
+        if let Some(raw_base) = compiler_options.get("baseUrl").and_then(|v| v.as_str()) {
+            base_dir = Some(config_dir.join(raw_base));
+        }
+        if let Some(paths_obj) = compiler_options.get("paths").and_then(|v| v.as_object()) {
+            let mut own_paths = Vec::new();
+            for (pattern, targets) in paths_obj {
+                let Some(target_arr) = targets.as_array() else {
+                    continue;
+                };
+                let target_list: Vec<String> = target_arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect();
+                if !target_list.is_empty() {
+                    own_paths.push((pattern.clone(), target_list));
+                }
+            }
+            if !own_paths.is_empty() {
+                paths = own_paths;
+            }
+        }
+    }
+
+    Some(TsConfigOptions { base_dir, paths })
+}
+
+fn resolve_via_tsconfig_file(
+    config_path: &Path,
+    specifier: &str,
+    ref_depth: usize,
+    visited: &mut HashSet<PathBuf>,
+) -> Option<PathBuf> {
+    let mut ext_visited = HashSet::new();
+    let options = load_tsconfig_options(config_path, 0, &mut ext_visited)?;
+    let config_dir = config_path.parent()?;
+    let effective_base = options
+        .base_dir
+        .clone()
+        .unwrap_or_else(|| config_dir.to_path_buf());
+
+    for (pattern, target_list) in &options.paths {
+        let Some(wildcard) = match_tsconfig_pattern(pattern, specifier) else {
+            continue;
+        };
+        for target_tpl in target_list {
+            let replaced = target_tpl.replace('*', &wildcard);
+            if let Some(found) = probe_js_file(&effective_base.join(replaced)) {
+                return Some(found);
+            }
+        }
+    }
+
+    if let Some(base_dir) = &options.base_dir
+        && let Some(found) = probe_js_file(&base_dir.join(specifier))
+    {
+        return Some(found);
+    }
+
+    if ref_depth < 2
+        && let Some(parsed) = parse_jsonc_file(config_path)
+        && let Some(refs) = parsed.get("references").and_then(|v| v.as_array())
+    {
+        for r in refs {
+            let Some(ref_str) = r.get("path").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let candidate = config_dir.join(ref_str);
+            let ref_file = if candidate.is_file() {
+                Some(candidate)
+            } else if candidate.is_dir() {
+                let joined = candidate.join("tsconfig.json");
+                joined.is_file().then_some(joined)
+            } else {
+                let with_json = candidate.with_extension("json");
+                with_json.is_file().then_some(with_json)
+            };
+            let Some(ref_path) = ref_file else {
+                continue;
+            };
+            let canon = fs::canonicalize(&ref_path).unwrap_or_else(|_| ref_path.clone());
+            if !visited.insert(canon) {
+                continue;
+            }
+            if let Some(found) = resolve_via_tsconfig_file(&ref_path, specifier, ref_depth + 1, visited) {
+                return Some(found);
+            }
+        }
+    }
+
+    None
+}
+
 fn resolve_via_tsconfig(config_dir: &Path, specifier: &str) -> Option<PathBuf> {
     let config_path = ["tsconfig.json", "jsconfig.json"]
         .into_iter()
         .map(|name| config_dir.join(name))
         .find(|p| p.is_file())?;
 
-    let raw = fs::read_to_string(&config_path).ok()?;
-    let cleaned = strip_jsonc_comments(&raw);
-    let parsed: serde_json::Value = serde_json::from_str(&cleaned).ok()?;
-    let compiler_options = parsed.get("compilerOptions")?;
-
-    let base_dir = compiler_options
-        .get("baseUrl")
-        .and_then(|v| v.as_str())
-        .map(|b| config_dir.join(b))
-        .unwrap_or_else(|| config_dir.to_path_buf());
-
-    if let Some(paths_obj) = compiler_options.get("paths").and_then(|v| v.as_object()) {
-        for (pattern, targets) in paths_obj {
-            let Some(wildcard) = match_tsconfig_pattern(pattern, specifier) else {
-                continue;
-            };
-            let Some(target_arr) = targets.as_array() else {
-                continue;
-            };
-            for target_val in target_arr {
-                let Some(target_tpl) = target_val.as_str() else {
-                    continue;
-                };
-                let replaced = target_tpl.replace('*', &wildcard);
-                if let Some(found) = probe_js_file(&base_dir.join(replaced)) {
-                    return Some(found);
-                }
-            }
-        }
-    }
-
-    if compiler_options.get("baseUrl").is_some()
-        && let Some(found) = probe_js_file(&base_dir.join(specifier))
-    {
-        return Some(found);
-    }
-
-    None
+    let mut visited = HashSet::new();
+    let canon = fs::canonicalize(&config_path).unwrap_or_else(|_| config_path.clone());
+    visited.insert(canon);
+    resolve_via_tsconfig_file(&config_path, specifier, 0, &mut visited)
 }
 
 fn resolve_js_specifier(source_dir: &Path, specifier: &str) -> Option<PathBuf> {
@@ -307,7 +459,7 @@ fn resolve_rust_specifier(source_file: &Path, source_dir: &Path, specifier: &str
             (cur, &segments[idx..])
         }
         _ => {
-            // Bare module name (e.g. `mod foo;` inside the current module directory).
+            // Bare module name (e.g. `mod foo;` or `use fs::FsWatcher;` inside the current crate/module).
             let stem = source_file.file_stem().and_then(|s| s.to_str()).unwrap_or("");
             let is_mod_root = matches!(stem, "mod" | "lib" | "main");
             let mod_dir = if is_mod_root {
@@ -315,56 +467,54 @@ fn resolve_rust_specifier(source_file: &Path, source_dir: &Path, specifier: &str
             } else {
                 source_dir.join(stem)
             };
-            if let Some(found) = probe_rust_module(&mod_dir.join(segments[0])) {
-                return Some(found);
+            if segments.len() == 1 {
+                if let Some(found) = probe_rust_module(&mod_dir.join(segments[0])) {
+                    return Some(found);
+                }
+                return probe_rust_module(&source_dir.join(segments[0]));
             }
-            return probe_rust_module(&source_dir.join(segments[0]));
+            let base = if mod_dir.join(segments[0]).exists() || probe_rust_module(&mod_dir.join(segments[0])).is_some() {
+                mod_dir
+            } else if source_dir.join(segments[0]).exists() || probe_rust_module(&source_dir.join(segments[0])).is_some() {
+                source_dir.to_path_buf()
+            } else {
+                src_root.clone()?
+            };
+            (base, &segments[..])
         }
     };
 
     if rel_segments.is_empty() {
-        let lib = base_dir.join("lib.rs");
-        if lib.is_file() {
-            return Some(lib);
-        }
-        let mod_rs = base_dir.join("mod.rs");
-        if mod_rs.is_file() {
-            return Some(mod_rs);
-        }
-        return None;
+        return [
+            base_dir.join("lib.rs"),
+            base_dir.join("mod.rs"),
+            base_dir.join("main.rs"),
+            base_dir.with_extension("rs"),
+        ]
+        .into_iter()
+        .find(|candidate| candidate.is_file());
     }
 
-    let mut full = base_dir.clone();
-    for seg in rel_segments {
-        full.push(seg);
-    }
-    if let Some(found) = probe_rust_module(&full) {
-        return Some(found);
-    }
-
-    // If the final segment is a symbol inside the parent module (e.g. `crate::fs::FsWatcherManager`),
-    // try resolving the parent module path.
-    if rel_segments.len() >= 2 {
-        let mut parent = base_dir.clone();
-        for seg in &rel_segments[..rel_segments.len() - 1] {
-            parent.push(seg);
+    // Walk backwards from full module path to prefix (e.g. `crate::foo::MyEnum::Variant` -> `foo.rs`).
+    for end_idx in (1..=rel_segments.len()).rev() {
+        let mut candidate = base_dir.clone();
+        for seg in &rel_segments[..end_idx] {
+            candidate.push(seg);
         }
-        if let Some(found) = probe_rust_module(&parent) {
+        if let Some(found) = probe_rust_module(&candidate) {
             return Some(found);
         }
-    } else {
-        // Single segment after `crate::`, e.g. `crate::MyStruct` declared in `src/lib.rs`.
-        let lib = base_dir.join("lib.rs");
-        if lib.is_file() {
-            return Some(lib);
-        }
-        let main = base_dir.join("main.rs");
-        if main.is_file() {
-            return Some(main);
-        }
     }
 
-    None
+    // Fallback when symbol is declared in the resolved base directory module (`super::SYM`, `crate::SYM`, etc.).
+    [
+        base_dir.join("mod.rs"),
+        base_dir.with_extension("rs"),
+        base_dir.join("lib.rs"),
+        base_dir.join("main.rs"),
+    ]
+    .into_iter()
+    .find(|candidate| candidate.is_file())
 }
 
 fn probe_python_module(base: &Path) -> Option<PathBuf> {
@@ -465,7 +615,8 @@ fn find_symbol_line(path: &Path, symbol: &str, kind: &str) -> Option<usize> {
             format!(
                 r"^\s*(?:declare\s+)?(?:async\s+)?(?:function\*?|class|interface|type|enum|const|let|var)\s+{escaped}\b"
             ),
-            format!(r"^\s*export\s+\{{[^}}]*\b{escaped}\b[^}}]*\}}"),
+            format!(r"^\s*export\s+default\s+{escaped}\s*;?\s*$"),
+            format!(r"^\s*export\s+(?:type\s+)?\{{[^}}]*\b{escaped}\b[^}}]*\}}\s*;?\s*$"),
         ],
         "rust" => vec![
             format!(
@@ -493,6 +644,92 @@ fn find_symbol_line(path: &Path, symbol: &str, kind: &str) -> Option<usize> {
     None
 }
 
+fn find_default_export_line(path: &Path) -> Option<usize> {
+    let meta = fs::metadata(path).ok()?;
+    if meta.len() > MAX_FILE_SIZE_BYTES {
+        return None;
+    }
+    let content = fs::read_to_string(path).ok()?;
+    let re = Regex::new(r"^\s*export\s+default\b").ok()?;
+    for (idx, line) in content.lines().enumerate() {
+        if re.is_match(line) {
+            return Some(idx + 1);
+        }
+    }
+    None
+}
+
+fn follow_js_reexport(
+    file_path: &Path,
+    symbol: &str,
+    depth: usize,
+    visited: &mut HashSet<PathBuf>,
+) -> Option<(PathBuf, Option<usize>)> {
+    if depth > 3 {
+        return None;
+    }
+    let canon = fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+    if !visited.insert(canon) {
+        return None;
+    }
+
+    if let Some(line) = find_symbol_line(file_path, symbol, "js") {
+        return Some((file_path.to_path_buf(), Some(line)));
+    }
+
+    let meta = fs::metadata(file_path).ok()?;
+    if meta.len() > MAX_FILE_SIZE_BYTES {
+        return None;
+    }
+    let content = fs::read_to_string(file_path).ok()?;
+    let file_dir = file_path.parent()?;
+
+    // 1. Named re-exports: `export [type] { Foo, Bar as Baz } from './mod'`
+    let named_re = Regex::new(
+        r#"(?m)^[ \t]*export\s+(?:type\s+)?\{([^}]+)\}\s+from\s+['"]([^'"\r\n]+)['"]"#,
+    )
+    .ok()?;
+    for cap in named_re.captures_iter(&content) {
+        let clause = &cap[1];
+        let spec = &cap[2];
+        for item in clause.split(',') {
+            let trimmed = item.trim().trim_start_matches("type").trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let (orig, exported) = if let Some((lhs, rhs)) = trimmed.split_once(" as ") {
+                (lhs.trim(), rhs.trim())
+            } else {
+                (trimmed, trimmed)
+            };
+            if exported == symbol
+                && let Some(next_file) = resolve_js_specifier(file_dir, spec)
+            {
+                if orig == "default" {
+                    return Some((next_file.clone(), find_default_export_line(&next_file)));
+                }
+                if let Some(res) = follow_js_reexport(&next_file, orig, depth + 1, visited) {
+                    return Some(res);
+                }
+                return Some((next_file, None));
+            }
+        }
+    }
+
+    // 2. Wildcard re-exports: `export * from './mod'`
+    let star_re = Regex::new(r#"(?m)^[ \t]*export\s+\*\s+from\s+['"]([^'"\r\n]+)['"]"#).ok()?;
+    for cap in star_re.captures_iter(&content) {
+        let spec = &cap[1];
+        if let Some(next_file) = resolve_js_specifier(file_dir, spec)
+            && let Some(res) = follow_js_reexport(&next_file, symbol, depth + 1, visited)
+        {
+            return Some(res);
+        }
+    }
+
+    None
+}
+
 /// Resolves an import specifier and optional symbol from `source_file` to an absolute path and declaration line.
 pub fn resolve_reference(req: &ResolveReferenceRequest) -> Result<Option<ResolvedReference>, String> {
     let source_path = PathBuf::from(&req.source_file);
@@ -511,6 +748,20 @@ pub fn resolve_reference(req: &ResolveReferenceRequest) -> Result<Option<Resolve
     let Some(target_path) = target else {
         return Ok(None);
     };
+
+    if req.kind == "js"
+        && let Some(sym) = req.symbol.as_deref()
+    {
+        let mut visited = HashSet::new();
+        if let Some((resolved_path, line_number)) =
+            follow_js_reexport(&target_path, sym, 0, &mut visited)
+        {
+            return Ok(Some(ResolvedReference {
+                path: canonical_file_string(&resolved_path),
+                line_number,
+            }));
+        }
+    }
 
     let line_number = req
         .symbol
@@ -689,6 +940,139 @@ mod tests {
         .unwrap();
 
         assert!(res.is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_tsconfig_with_trailing_commas_and_references() {
+        let dir = make_temp_dir("tsconfig-refs");
+        let lib = dir.join("src").join("utils");
+        let app = dir.join("src").join("pages");
+        fs::create_dir_all(&lib).unwrap();
+        fs::create_dir_all(&app).unwrap();
+
+        fs::write(
+            dir.join("tsconfig.json"),
+            r#"{
+              "files": [],
+              "references": [
+                { "path": "./tsconfig.app.json" },
+              ],
+            }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("tsconfig.app.json"),
+            r#"{
+              "compilerOptions": {
+                "baseUrl": ".",
+                "paths": {
+                  "@/*": ["src/*",],
+                },
+              },
+            }"#,
+        )
+        .unwrap();
+
+        let source_file = app.join("Home.tsx");
+        let target_file = lib.join("format.ts");
+        fs::write(&source_file, "").unwrap();
+        fs::write(&target_file, "export const formatPrice = () => '';\n").unwrap();
+
+        let res = resolve_reference(&ResolveReferenceRequest {
+            source_file: source_file.display().to_string(),
+            specifier: "@/utils/format".to_string(),
+            symbol: Some("formatPrice".to_string()),
+            kind: "js".to_string(),
+        })
+        .unwrap()
+        .expect("referenced tsconfig alias should resolve");
+        assert_eq!(res.path, canonical_file_string(&target_file));
+        assert_eq!(res.line_number, Some(1));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn follows_js_barrel_reexports() {
+        let dir = make_temp_dir("barrel");
+        let ui = dir.join("ui");
+        fs::create_dir_all(&ui).unwrap();
+
+        let app_file = dir.join("App.tsx");
+        let index_file = ui.join("index.ts");
+        let foo_file = ui.join("Foo.tsx");
+        let bar_file = ui.join("Bar.tsx");
+        fs::write(&app_file, "").unwrap();
+        fs::write(
+            &index_file,
+            "export { Foo } from './Foo';\nexport * from './Bar';\n",
+        )
+        .unwrap();
+        fs::write(&foo_file, "// comment\nexport function Foo() {}\n").unwrap();
+        fs::write(&bar_file, "export const Bar = 1;\n").unwrap();
+
+        let foo_res = resolve_reference(&ResolveReferenceRequest {
+            source_file: app_file.display().to_string(),
+            specifier: "./ui".to_string(),
+            symbol: Some("Foo".to_string()),
+            kind: "js".to_string(),
+        })
+        .unwrap()
+        .expect("named barrel re-export should resolve");
+        assert_eq!(foo_res.path, canonical_file_string(&foo_file));
+        assert_eq!(foo_res.line_number, Some(2));
+
+        let bar_res = resolve_reference(&ResolveReferenceRequest {
+            source_file: app_file.display().to_string(),
+            specifier: "./ui".to_string(),
+            symbol: Some("Bar".to_string()),
+            kind: "js".to_string(),
+        })
+        .unwrap()
+        .expect("wildcard barrel re-export should resolve");
+        assert_eq!(bar_res.path, canonical_file_string(&bar_file));
+        assert_eq!(bar_res.line_number, Some(1));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_rust_super_and_nested_enum_paths() {
+        let dir = make_temp_dir("rust-super-enum");
+        let src = dir.join("src");
+        let fs_mod = src.join("fs");
+        fs::create_dir_all(&fs_mod).unwrap();
+
+        fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        let mod_rs = fs_mod.join("mod.rs");
+        let child_rs = fs_mod.join("child.rs");
+        let foo_rs = src.join("foo.rs");
+        fs::write(&mod_rs, "pub const LIMIT: usize = 10;\nmod child;\n").unwrap();
+        fs::write(&child_rs, "use super::LIMIT;\n").unwrap();
+        fs::write(&foo_rs, "pub enum MyEnum {\n    Variant,\n}\n").unwrap();
+
+        let super_res = resolve_reference(&ResolveReferenceRequest {
+            source_file: child_rs.display().to_string(),
+            specifier: "super::LIMIT".to_string(),
+            symbol: Some("LIMIT".to_string()),
+            kind: "rust".to_string(),
+        })
+        .unwrap()
+        .expect("super::LIMIT should resolve to mod.rs");
+        assert_eq!(super_res.path, canonical_file_string(&mod_rs));
+        assert_eq!(super_res.line_number, Some(1));
+
+        let enum_res = resolve_reference(&ResolveReferenceRequest {
+            source_file: child_rs.display().to_string(),
+            specifier: "crate::foo::MyEnum::Variant".to_string(),
+            symbol: Some("Variant".to_string()),
+            kind: "rust".to_string(),
+        })
+        .unwrap()
+        .expect("nested crate::foo::MyEnum::Variant should resolve to foo.rs");
+        assert_eq!(enum_res.path, canonical_file_string(&foo_rs));
 
         let _ = fs::remove_dir_all(&dir);
     }

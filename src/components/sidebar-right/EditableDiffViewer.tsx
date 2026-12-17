@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Edit3, Save, Search, UnfoldVertical } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Edit3, Save, Search, UnfoldVertical } from 'lucide-react';
 import { detectLanguageId } from '../../lib/codeLanguages';
-import { buildDiffRenderItems } from '../../lib/diffView';
+import {
+  buildDiffRenderItems,
+  DIFF_EXPAND_STEP,
+  getExpandSubRange,
+  getSearchRevealRange,
+} from '../../lib/diffView';
 import { onFindEvent } from '../../lib/findEvents';
 import { findTextMatches, type TextMatchRange } from '../../lib/textSearch';
 import { gitFileDiff, writeFileContent, type GitFileDiff } from '../../lib/tauri';
@@ -97,6 +102,7 @@ export function EditableDiffViewer({
 
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(diff.currentContent);
+  const [editInitialLine, setEditInitialLine] = useState<number | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [expandedRanges, setExpandedRanges] = useState<Record<string, boolean>>({});
 
@@ -114,11 +120,15 @@ export function EditableDiffViewer({
 
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const editorHandleRef = useRef<CodeMirrorHandle | null>(null);
+  const diffScrollRef = useRef<HTMLDivElement | null>(null);
+  const savedDiffScrollTopRef = useRef<number | null>(null);
   const diffLineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   useEffect(() => {
     setExpandedRanges({});
     setIsEditing(false);
+    setEditInitialLine(undefined);
+    savedDiffScrollTopRef.current = null;
     setDraft(diff.currentContent);
     onEditingChange?.(false);
     // Reset only when switching to a different file path/repo.
@@ -210,6 +220,10 @@ export function EditableDiffViewer({
     return map;
   }, [diffSearch.hits, clampedDiffIndex]);
 
+  const expandRange = (from: number, to: number) => {
+    setExpandedRanges((prev) => ({ ...prev, [`${from}-${to}`]: true }));
+  };
+
   // Auto-expand collapsed diff hunks and scroll the active diff match into view.
   useEffect(() => {
     if (isEditing || !findOpen || !activeDiffHit) return;
@@ -220,7 +234,12 @@ export function EditableDiffViewer({
         item.kind === 'expander' && targetIdx >= item.start && targetIdx <= item.end,
     );
     if (hiddenExpander) {
-      setExpandedRanges((prev) => ({ ...prev, [hiddenExpander.key]: true }));
+      const reveal = getSearchRevealRange(
+        hiddenExpander.start,
+        hiddenExpander.end,
+        targetIdx,
+      );
+      expandRange(reveal.from, reveal.to);
       return;
     }
 
@@ -235,6 +254,41 @@ export function EditableDiffViewer({
   const setEditingState = (next: boolean) => {
     setIsEditing(next);
     onEditingChange?.(next);
+  };
+
+  const resolveVisibleNewLine = (): number | undefined => {
+    const container = diffScrollRef.current;
+    if (container) {
+      const containerRect = container.getBoundingClientRect();
+      for (const item of diffItems) {
+        if (item.kind !== 'line') continue;
+        const el = diffLineRefs.current.get(item.index);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > containerRect.top + 2) {
+          if (item.line.newNum !== null) {
+            return item.line.newNum;
+          }
+          for (let i = item.index + 1; i < diff.lines.length; i += 1) {
+            if (diff.lines[i].newNum !== null) {
+              return diff.lines[i].newNum ?? 1;
+            }
+          }
+          for (let i = item.index - 1; i >= 0; i -= 1) {
+            if (diff.lines[i].newNum !== null) {
+              return diff.lines[i].newNum ?? 1;
+            }
+          }
+          return 1;
+        }
+      }
+    }
+
+    const firstVisible = diffItems.find(
+      (item): item is Extract<typeof item, { kind: 'line' }> =>
+        item.kind === 'line' && item.line.newNum !== null,
+    );
+    return firstVisible?.line.newNum ?? 1;
   };
 
   const handleSave = async () => {
@@ -318,6 +372,14 @@ export function EditableDiffViewer({
                   onClick={() => {
                     setDraft(diff.currentContent);
                     setEditingState(false);
+                    const savedTop = savedDiffScrollTopRef.current;
+                    if (savedTop !== null) {
+                      requestAnimationFrame(() => {
+                        if (diffScrollRef.current) {
+                          diffScrollRef.current.scrollTop = savedTop;
+                        }
+                      });
+                    }
                   }}
                   disabled={saving}
                   className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 ${theme.subtleBtn}`}
@@ -338,6 +400,8 @@ export function EditableDiffViewer({
               <button
                 type="button"
                 onClick={() => {
+                  savedDiffScrollTopRef.current = diffScrollRef.current?.scrollTop ?? null;
+                  setEditInitialLine(resolveVisibleNewLine());
                   setDraft(diff.currentContent);
                   setEditingState(true);
                 }}
@@ -418,6 +482,7 @@ export function EditableDiffViewer({
             themeId={themeId}
             readOnly={false}
             filePath={diff.absPath}
+            initialLine={editInitialLine}
             search={{
               open: findOpen,
               query: findQuery,
@@ -442,7 +507,10 @@ export function EditableDiffViewer({
           No differences from HEAD
         </div>
       ) : (
-        <div className={`flex-1 overflow-auto font-mono text-[11px] ${theme.codeBg}`}>
+        <div
+          ref={diffScrollRef}
+          className={`flex-1 overflow-auto font-mono text-[11px] ${theme.codeBg}`}
+        >
           {diff.additions === 0 && diff.deletions === 0 && (
             <div
               className={`px-2.5 py-1.5 border-b text-[10px] font-sans ${theme.border} ${theme.mutedText}`}
@@ -452,26 +520,94 @@ export function EditableDiffViewer({
           )}
           {diffItems.map((item) => {
             if (item.kind === 'expander') {
+              const rowSurface = `${theme.border} ${
+                theme.isDark
+                  ? 'bg-blue-500/10 text-blue-300'
+                  : 'bg-blue-50 text-blue-700'
+              }`;
+              const btnHover = theme.isDark
+                ? 'hover:bg-blue-500/20'
+                : 'hover:bg-blue-100';
+
+              if (item.count <= DIFF_EXPAND_STEP) {
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => expandRange(item.start, item.end)}
+                    className={`w-full py-1 px-2.5 flex items-center gap-2 text-[10px] font-sans border-y transition-colors cursor-pointer ${rowSurface} ${btnHover}`}
+                  >
+                    <UnfoldVertical className="w-3 h-3 shrink-0" />
+                    <span>
+                      + Expand {item.count} hidden line{item.count > 1 ? 's' : ''}
+                    </span>
+                  </button>
+                );
+              }
+
+              if (item.position === 'top') {
+                const sub = getExpandSubRange(item.start, item.end, 'up');
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => expandRange(sub.from, sub.to)}
+                    className={`w-full py-1 px-2.5 flex items-center gap-2 text-[10px] font-sans border-y transition-colors cursor-pointer ${rowSurface} ${btnHover}`}
+                  >
+                    <ChevronUp className="w-3 h-3 shrink-0" />
+                    <span>
+                      Expand {DIFF_EXPAND_STEP} lines up ({item.count} hidden)
+                    </span>
+                  </button>
+                );
+              }
+
+              if (item.position === 'bottom') {
+                const sub = getExpandSubRange(item.start, item.end, 'down');
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => expandRange(sub.from, sub.to)}
+                    className={`w-full py-1 px-2.5 flex items-center gap-2 text-[10px] font-sans border-y transition-colors cursor-pointer ${rowSurface} ${btnHover}`}
+                  >
+                    <ChevronDown className="w-3 h-3 shrink-0" />
+                    <span>
+                      Expand {DIFF_EXPAND_STEP} lines down ({item.count} hidden)
+                    </span>
+                  </button>
+                );
+              }
+
+              const downSub = getExpandSubRange(item.start, item.end, 'down');
+              const upSub = getExpandSubRange(item.start, item.end, 'up');
               return (
-                <button
+                <div
                   key={item.key}
-                  type="button"
-                  onClick={() =>
-                    setExpandedRanges((prev) => ({ ...prev, [item.key]: true }))
-                  }
-                  className={`w-full py-1 px-2.5 flex items-center gap-2 text-[10px] font-sans border-y transition-colors cursor-pointer ${
-                    theme.border
-                  } ${
-                    theme.isDark
-                      ? 'bg-blue-500/10 hover:bg-blue-500/20 text-blue-300'
-                      : 'bg-blue-50 hover:bg-blue-100 text-blue-700'
-                  }`}
+                  className={`w-full flex items-center justify-between text-[10px] font-sans border-y ${rowSurface}`}
                 >
-                  <UnfoldVertical className="w-3 h-3 shrink-0" />
-                  <span>
-                    + Expand {item.count} hidden line{item.count > 1 ? 's' : ''}
+                  <button
+                    type="button"
+                    title={`Expand ${DIFF_EXPAND_STEP} lines down`}
+                    onClick={() => expandRange(downSub.from, downSub.to)}
+                    className={`py-1 px-2.5 flex items-center gap-1 font-medium transition-colors cursor-pointer ${btnHover}`}
+                  >
+                    <ChevronDown className="w-3 h-3 shrink-0" />
+                    <span>+{DIFF_EXPAND_STEP}</span>
+                  </button>
+                  <span className="px-2 opacity-75 select-none">
+                    {item.count} hidden lines
                   </span>
-                </button>
+                  <button
+                    type="button"
+                    title={`Expand ${DIFF_EXPAND_STEP} lines up`}
+                    onClick={() => expandRange(upSub.from, upSub.to)}
+                    className={`py-1 px-2.5 flex items-center gap-1 font-medium transition-colors cursor-pointer ${btnHover}`}
+                  >
+                    <ChevronUp className="w-3 h-3 shrink-0" />
+                    <span>+{DIFF_EXPAND_STEP}</span>
+                  </button>
+                </div>
               );
             }
 

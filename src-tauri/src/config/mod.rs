@@ -74,6 +74,8 @@ pub struct GeneralSettings {
     pub include_native_shell_history: bool,
     #[serde(default = "default_true")]
     pub ignore_space_prefixed: bool,
+    #[serde(default = "default_true")]
+    pub restore_open_profiles: bool,
 }
 
 impl Default for GeneralSettings {
@@ -91,6 +93,7 @@ impl Default for GeneralSettings {
             history_max_entries: default_history_max_entries(),
             include_native_shell_history: true,
             ignore_space_prefixed: true,
+            restore_open_profiles: true,
         }
     }
 }
@@ -172,6 +175,10 @@ pub struct AppConfig {
     pub general: GeneralSettings,
     #[serde(default)]
     pub onboarding_dismissed: bool,
+    #[serde(default)]
+    pub last_session_profile_ids: Vec<String>,
+    #[serde(default)]
+    pub last_active_profile_id: Option<String>,
 }
 
 /// Persisted configuration paired with whether `config.json` existed on disk.
@@ -212,6 +219,8 @@ impl Default for AppConfig {
             profiles: Vec::new(),
             general: GeneralSettings::default(),
             onboarding_dismissed: false,
+            last_session_profile_ids: Vec::new(),
+            last_active_profile_id: None,
         }
     }
 }
@@ -269,6 +278,15 @@ impl AppConfig {
             })
             .collect();
         self.general = self.general.sanitized();
+        let valid_profile_ids: Vec<&str> = self.profiles.iter().map(|p| p.id.as_str()).collect();
+        self.last_session_profile_ids
+            .retain(|id| valid_profile_ids.contains(&id.as_str()));
+        self.last_session_profile_ids.truncate(10);
+        if let Some(active_id) = &self.last_active_profile_id
+            && !self.last_session_profile_ids.contains(active_id)
+        {
+            self.last_active_profile_id = None;
+        }
         self
     }
 }
@@ -371,6 +389,8 @@ mod tests {
             default_workspace: WorkspaceLayoutConfig::default(),
             general: GeneralSettings::default(),
             onboarding_dismissed: true,
+            last_session_profile_ids: vec!["prof-1".to_string()],
+            last_active_profile_id: Some("prof-1".to_string()),
             profiles: vec![WorkspaceProfile {
                 id: "prof-1".to_string(),
                 name: "Rust Core".to_string(),
@@ -435,7 +455,10 @@ mod tests {
         let loaded = load_config_from(&path);
         assert_eq!(loaded.theme, "paper");
         assert_eq!(loaded.general, GeneralSettings::default());
+        assert!(loaded.general.restore_open_profiles);
         assert!(!loaded.onboarding_dismissed);
+        assert!(loaded.last_session_profile_ids.is_empty());
+        assert_eq!(loaded.last_active_profile_id, None);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -472,6 +495,7 @@ mod tests {
             history_max_entries: 5,
             include_native_shell_history: false,
             ignore_space_prefixed: false,
+            restore_open_profiles: false,
         };
 
         let clean = dirty.sanitized();
@@ -487,6 +511,32 @@ mod tests {
         assert_eq!(clean.history_max_entries, 100);
         assert!(!clean.include_native_shell_history);
         assert!(!clean.ignore_space_prefixed);
+        assert!(!clean.restore_open_profiles);
+    }
+
+    #[test]
+    fn sanitized_prunes_stale_session_profile_ids() {
+        let dirty = AppConfig {
+            theme: "obsidian".to_string(),
+            default_workspace: WorkspaceLayoutConfig::default(),
+            profiles: vec![WorkspaceProfile {
+                id: "prof-keep".to_string(),
+                name: "Keep".to_string(),
+                color: "#3B82F6".to_string(),
+                layout: WorkspaceLayoutConfig::default(),
+            }],
+            general: GeneralSettings::default(),
+            onboarding_dismissed: true,
+            last_session_profile_ids: vec![
+                "prof-missing".to_string(),
+                "prof-keep".to_string(),
+            ],
+            last_active_profile_id: Some("prof-missing".to_string()),
+        };
+
+        let clean = dirty.sanitized();
+        assert_eq!(clean.last_session_profile_ids, vec!["prof-keep".to_string()]);
+        assert_eq!(clean.last_active_profile_id, None);
     }
 
     #[test]

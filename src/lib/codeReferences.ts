@@ -8,6 +8,7 @@ export interface CodeReferenceHit {
   specifier: string | null;
   symbol: string | null;
   kind: ReferenceKind;
+  localLine?: number;
 }
 
 interface WordSpan {
@@ -71,7 +72,8 @@ function escapeRegExp(str: string): string {
 
 function isNavigableJsSpecifier(specifier: string): boolean {
   const s = specifier.trim();
-  return (
+  if (!s) return false;
+  if (
     s.startsWith('./') ||
     s.startsWith('../') ||
     s.startsWith('@/') ||
@@ -79,7 +81,71 @@ function isNavigableJsSpecifier(specifier: string): boolean {
     s.startsWith('#/') ||
     s === '.' ||
     s === '..'
-  );
+  ) {
+    return true;
+  }
+  // Allow non-scoped path-like specifiers (e.g. `src/lib/themes`) for tsconfig baseUrl/paths;
+  // unresolvable ones are filtered out by the backend verification cache before showing a pointer.
+  return s.includes('/') && !s.startsWith('@') && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s);
+}
+
+function isInCommentOrStringOnLine(
+  docText: string,
+  pos: number,
+  commentPrefix: '//' | '#',
+): boolean {
+  const lineStart = docText.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+  let quote: string | null = null;
+  let escaped = false;
+
+  for (let i = lineStart; i < pos && i < docText.length; i += 1) {
+    const ch = docText[i];
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (commentPrefix === '//' && ch === '/' && docText[i + 1] === '/') {
+      return true;
+    }
+    if (commentPrefix === '#' && ch === '#') {
+      return true;
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch;
+    }
+  }
+
+  return quote !== null;
+}
+
+function getPrecedingMemberOwner(docText: string, wordFrom: number): string | null {
+  let i = wordFrom - 1;
+  while (i >= 0 && (docText[i] === ' ' || docText[i] === '\t')) {
+    i -= 1;
+  }
+  if (i < 0 || docText[i] !== '.') {
+    return null;
+  }
+  // Spread operator `...ident` is not a member access.
+  if (i >= 2 && docText[i - 1] === '.' && docText[i - 2] === '.') {
+    return null;
+  }
+  i -= 1;
+  if (i >= 0 && docText[i] === '?') {
+    i -= 1;
+  }
+  while (i >= 0 && (docText[i] === ' ' || docText[i] === '\t')) {
+    i -= 1;
+  }
+  const ownerSpan = i >= 0 ? wordAtPos(docText, i) : null;
+  return ownerSpan ? ownerSpan.word : '';
 }
 
 /**
@@ -89,6 +155,7 @@ export function findLocalSymbolLine(
   docText: string,
   symbol: string,
   language: CodeLanguageId,
+  currentLine?: number,
 ): number | null {
   const esc = escapeRegExp(symbol);
   let regexes: RegExp[] = [];
@@ -120,14 +187,32 @@ export function findLocalSymbolLine(
   if (regexes.length === 0) return null;
 
   const lines = docText.split(/\r?\n/);
-  for (const re of regexes) {
-    for (let i = 0; i < lines.length; i += 1) {
-      if (re.test(lines[i])) {
-        return i + 1;
-      }
+  const matches: Array<{ lineNum: number; topLevel: boolean }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const lineNum = i + 1;
+    if (currentLine && lineNum === currentLine) continue;
+    const line = lines[i];
+    if (regexes.some((re) => re.test(line))) {
+      matches.push({
+        lineNum,
+        topLevel: !/^\s/.test(line),
+      });
     }
   }
-  return null;
+
+  if (matches.length === 0) return null;
+
+  const topLevel = matches.find((m) => m.topLevel);
+  if (topLevel) return topLevel.lineNum;
+
+  if (currentLine) {
+    const preceding = matches.filter((m) => m.lineNum < currentLine);
+    if (preceding.length > 0) {
+      return preceding[preceding.length - 1].lineNum;
+    }
+  }
+
+  return matches[0].lineNum;
 }
 
 function parseJsClauseBindings(clause: string, clauseOffset: number): JsBindingSpan[] {
@@ -234,9 +319,11 @@ function parseJsClauseBindings(clause: string, clauseOffset: number): JsBindingS
 
 function findJsReferenceAtPos(docText: string, pos: number): CodeReferenceHit | null {
   const importMap = new Map<string, JsImportBinding>();
+  const namespaceMap = new Map<string, string>();
 
-  // 1. Scan `import ... from '...'` and `export ... from '...'` statements.
-  const stmtRe = /\b(?:import|export)\s+([\s\S]*?)\bfrom\s*(['"])([^'"\r\n]+)\2/g;
+  // 1. Scan line-anchored `import ... from '...'` and `export ... from '...'` statements.
+  const stmtRe =
+    /^[ \t]*(?:import|export)[ \t]+((?:type[ \t]+)?(?:(?:\*\s+as\s+[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*|\{[^};'"`]*\})(?:\s*,\s*(?:\*\s+as\s+[A-Za-z_$][\w$]*|\{[^};'"`]*\}))?|\*))[ \t]+from[ \t]*(['"])([^'"\r\n]+)\2/gm;
   let match: RegExpExecArray | null;
   while ((match = stmtRe.exec(docText)) !== null) {
     const clause = match[1];
@@ -256,7 +343,11 @@ function findJsReferenceAtPos(docText: string, pos: number): CodeReferenceHit | 
     const clauseOffset = match.index + match[0].indexOf(clause);
     const bindings = parseJsClauseBindings(clause, clauseOffset);
     for (const b of bindings) {
-      importMap.set(b.localName, { specifier, originalName: b.originalName });
+      if (b.originalName === null) {
+        namespaceMap.set(b.localName, specifier);
+      } else {
+        importMap.set(b.localName, { specifier, originalName: b.originalName });
+      }
       if (pos >= b.from && pos <= b.to) {
         return {
           from: b.from,
@@ -283,9 +374,40 @@ function findJsReferenceAtPos(docText: string, pos: number): CodeReferenceHit | 
     }
   }
 
-  // 3. Check identifier under cursor against imported symbols or local declarations.
+  // 3. Skip symbol lookups inside line comments or string literals.
+  if (isInCommentOrStringOnLine(docText, pos, '//')) {
+    return null;
+  }
+
+  // 4. Check identifier under cursor against namespace member accesses, imported symbols, or local declarations.
   const wordSpan = wordAtPos(docText, pos);
   if (!wordSpan) return null;
+
+  const memberOwner = getPrecedingMemberOwner(docText, wordSpan.from);
+  if (memberOwner !== null) {
+    const nsSpec = memberOwner ? namespaceMap.get(memberOwner) : undefined;
+    if (nsSpec) {
+      return {
+        from: wordSpan.from,
+        to: wordSpan.to,
+        specifier: nsSpec,
+        symbol: wordSpan.word,
+        kind: 'js',
+      };
+    }
+    return null;
+  }
+
+  const nsSelf = namespaceMap.get(wordSpan.word);
+  if (nsSelf) {
+    return {
+      from: wordSpan.from,
+      to: wordSpan.to,
+      specifier: nsSelf,
+      symbol: null,
+      kind: 'js',
+    };
+  }
 
   const imported = importMap.get(wordSpan.word);
   if (imported) {
@@ -298,19 +420,24 @@ function findJsReferenceAtPos(docText: string, pos: number): CodeReferenceHit | 
     };
   }
 
-  const localLine = findLocalSymbolLine(docText, wordSpan.word, 'typescript');
-  if (localLine && localLine !== lineNumberAtPos(docText, pos)) {
+  const curLine = lineNumberAtPos(docText, pos);
+  const localLine = findLocalSymbolLine(docText, wordSpan.word, 'typescript', curLine);
+  if (localLine) {
     return {
       from: wordSpan.from,
       to: wordSpan.to,
       specifier: null,
       symbol: wordSpan.word,
       kind: 'local',
+      localLine,
     };
   }
 
   return null;
 }
+
+const RUST_EXTERNAL_CRATES = new Set(['std', 'core', 'alloc', 'proc_macro', 'test']);
+const RUST_PATH_KEYWORDS = new Set(['crate', 'super', 'self', 'as']);
 
 function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit | null {
   const rustImports = new Map<string, { specifier: string; symbol: string }>();
@@ -327,12 +454,17 @@ function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit 
     }
   }
 
-  // `use (crate|super|self)::...;` (including `{ A, B }`)
-  const useRe = /^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+((?:crate|super|self)(?:::[A-Za-z0-9_*]+)+(?:::\{[^}]+\})?)\s*;/gm;
+  // `use (crate|super|self|local_mod)::...;` (including `{ A, B }`)
+  const useRe =
+    /^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z0-9_*]+)+(?:::\{[^}]+\})?)\s*;/gm;
   while ((m = useRe.exec(docText)) !== null) {
     const pathBody = m[1];
-    const bodyOffset = m.index + m[0].indexOf(pathBody);
+    const rootSeg = pathBody.split('::', 1)[0] ?? '';
+    if (RUST_EXTERNAL_CRATES.has(rootSeg)) {
+      continue;
+    }
 
+    const bodyOffset = m.index + m[0].indexOf(pathBody);
     const braceStart = pathBody.indexOf('{');
     if (braceStart >= 0) {
       const prefix = pathBody.slice(0, braceStart).replace(/::$/, '');
@@ -351,7 +483,7 @@ function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit 
           const localAlias = (parts[1] ?? origPath.split('::').pop() ?? '').trim();
           const sym = origPath.split('::').pop()?.trim() ?? '';
           const fullSpec = origPath === 'self' ? prefix : `${prefix}::${origPath}`;
-          if (localAlias && sym) {
+          if (localAlias && sym && !RUST_PATH_KEYWORDS.has(localAlias)) {
             rustImports.set(localAlias, { specifier: fullSpec, symbol: sym });
           }
 
@@ -359,23 +491,45 @@ function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit 
           const from = innerOffset + itemStart + symIdx;
           const to = from + trimmed.length;
           if (pos >= from && pos <= to && sym) {
-            return { from, to, specifier: fullSpec, symbol: sym, kind: 'rust' };
+            return {
+              from,
+              to,
+              specifier: fullSpec,
+              symbol: sym === 'self' ? null : sym,
+              kind: 'rust',
+            };
           }
+        }
+      }
+
+      if (pos >= bodyOffset && pos < bodyOffset + braceStart) {
+        const w = wordAtPos(docText, pos);
+        if (w && !RUST_PATH_KEYWORDS.has(w.word)) {
+          const prefixSpec = pathBody.slice(0, w.to - bodyOffset);
+          return {
+            from: w.from,
+            to: w.to,
+            specifier: prefixSpec,
+            symbol: null,
+            kind: 'rust',
+          };
         }
       }
     } else {
       const leaf = pathBody.split('::').pop() ?? '';
-      if (leaf && leaf !== '*') {
+      if (leaf && leaf !== '*' && !RUST_PATH_KEYWORDS.has(leaf)) {
         rustImports.set(leaf, { specifier: pathBody, symbol: leaf });
       }
       if (pos >= bodyOffset && pos <= bodyOffset + pathBody.length) {
         const w = wordAtPos(docText, pos);
-        if (w) {
+        if (w && !RUST_PATH_KEYWORDS.has(w.word)) {
+          const prefixSpec = pathBody.slice(0, w.to - bodyOffset);
+          const isLeaf = w.to === bodyOffset + pathBody.length;
           return {
             from: w.from,
             to: w.to,
-            specifier: pathBody,
-            symbol: w.word,
+            specifier: prefixSpec,
+            symbol: isLeaf ? w.word : null,
             kind: 'rust',
           };
         }
@@ -383,8 +537,16 @@ function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit 
     }
   }
 
+  if (isInCommentOrStringOnLine(docText, pos, '//')) {
+    return null;
+  }
+
   const wordSpan = wordAtPos(docText, pos);
   if (!wordSpan) return null;
+
+  if (getPrecedingMemberOwner(docText, wordSpan.from) !== null) {
+    return null;
+  }
 
   const imported = rustImports.get(wordSpan.word);
   if (imported) {
@@ -397,14 +559,16 @@ function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit 
     };
   }
 
-  const localLine = findLocalSymbolLine(docText, wordSpan.word, 'rust');
-  if (localLine && localLine !== lineNumberAtPos(docText, pos)) {
+  const curLine = lineNumberAtPos(docText, pos);
+  const localLine = findLocalSymbolLine(docText, wordSpan.word, 'rust', curLine);
+  if (localLine) {
     return {
       from: wordSpan.from,
       to: wordSpan.to,
       specifier: null,
       symbol: wordSpan.word,
       kind: 'local',
+      localLine,
     };
   }
 
@@ -413,9 +577,22 @@ function findRustReferenceAtPos(docText: string, pos: number): CodeReferenceHit 
 
 function findPythonReferenceAtPos(docText: string, pos: number): CodeReferenceHit | null {
   const pyImports = new Map<string, { specifier: string; symbol: string }>();
+  const pyModules = new Map<string, string>();
+
+  const importRe = /^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?/gm;
+  let m: RegExpExecArray | null;
+  while ((m = importRe.exec(docText)) !== null) {
+    const modSpec = m[1];
+    const modFrom = m.index + m[0].indexOf(modSpec);
+    const modTo = modFrom + modSpec.length;
+    const alias = m[2] ?? modSpec.split('.')[0];
+    pyModules.set(alias, modSpec);
+    if (pos >= modFrom && pos <= modTo) {
+      return { from: modFrom, to: modTo, specifier: modSpec, symbol: null, kind: 'python' };
+    }
+  }
 
   const fromRe = /^\s*from\s+(\.{1,3}[A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_.]*)\s+import\s+(\([^)]+\)|[^\r\n#]+)/gm;
-  let m: RegExpExecArray | null;
   while ((m = fromRe.exec(docText)) !== null) {
     const specifier = m[1];
     const specFrom = m.index + m[0].indexOf(specifier);
@@ -451,8 +628,38 @@ function findPythonReferenceAtPos(docText: string, pos: number): CodeReferenceHi
     }
   }
 
+  if (isInCommentOrStringOnLine(docText, pos, '#')) {
+    return null;
+  }
+
   const wordSpan = wordAtPos(docText, pos);
   if (!wordSpan) return null;
+
+  const memberOwner = getPrecedingMemberOwner(docText, wordSpan.from);
+  if (memberOwner !== null) {
+    const modSpec = memberOwner ? pyModules.get(memberOwner) : undefined;
+    if (modSpec) {
+      return {
+        from: wordSpan.from,
+        to: wordSpan.to,
+        specifier: modSpec,
+        symbol: wordSpan.word,
+        kind: 'python',
+      };
+    }
+    return null;
+  }
+
+  const modTarget = pyModules.get(wordSpan.word);
+  if (modTarget) {
+    return {
+      from: wordSpan.from,
+      to: wordSpan.to,
+      specifier: modTarget,
+      symbol: null,
+      kind: 'python',
+    };
+  }
 
   const imported = pyImports.get(wordSpan.word);
   if (imported) {
@@ -465,14 +672,16 @@ function findPythonReferenceAtPos(docText: string, pos: number): CodeReferenceHi
     };
   }
 
-  const localLine = findLocalSymbolLine(docText, wordSpan.word, 'python');
-  if (localLine && localLine !== lineNumberAtPos(docText, pos)) {
+  const curLine = lineNumberAtPos(docText, pos);
+  const localLine = findLocalSymbolLine(docText, wordSpan.word, 'python', curLine);
+  if (localLine) {
     return {
       from: wordSpan.from,
       to: wordSpan.to,
       specifier: null,
       symbol: wordSpan.word,
       kind: 'local',
+      localLine,
     };
   }
 

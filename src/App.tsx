@@ -365,11 +365,17 @@ export function App() {
     >
       {/* Liquid Glass Aurora Mesh Backdrop */}
       {themeId === 'glass' && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden z-0">
-          <div className="absolute -top-32 -left-24 w-[520px] h-[520px] rounded-full bg-blue-600/18 blur-[120px]" />
-          <div className="absolute top-1/3 right-0 w-[460px] h-[460px] rounded-full bg-sky-500/12 blur-[130px]" />
-          <div className="absolute -bottom-32 left-1/3 w-[500px] h-[500px] rounded-full bg-cyan-500/12 blur-[130px]" />
-        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden z-0"
+          style={{
+            backgroundImage: [
+              'radial-gradient(620px circle at 12% 8%, rgba(37, 99, 235, 0.22), transparent 70%)',
+              'radial-gradient(560px circle at 88% 42%, rgba(14, 165, 233, 0.15), transparent 70%)',
+              'radial-gradient(600px circle at 48% 96%, rgba(6, 182, 212, 0.15), transparent 70%)',
+            ].join(', '),
+          }}
+        />
       )}
 
       {/* (d) Top Bar */}

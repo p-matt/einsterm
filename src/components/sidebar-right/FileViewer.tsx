@@ -25,6 +25,7 @@ import {
 interface FileViewerProps {
   theme: ThemeDefinition;
   themeId: ThemeId;
+  isActive: boolean;
 }
 
 function formatByteSize(bytes: number): string {
@@ -33,7 +34,7 @@ function formatByteSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function FileViewer({ theme, themeId }: FileViewerProps) {
+export function FileViewer({ theme, themeId, isActive }: FileViewerProps) {
   const openFiles = useWorkspaceStore((s) => s.openFiles);
   const activeFilePath = useWorkspaceStore((s) => s.activeFilePath);
   const setActiveFilePath = useWorkspaceStore((s) => s.setActiveFilePath);
@@ -114,13 +115,13 @@ export function FileViewer({ theme, themeId }: FileViewerProps) {
 
   useEffect(() => {
     return onFindEvent((detail) => {
-      if (detail.scope !== 'right-sidebar') return;
+      if (detail.scope !== 'right-sidebar' || !isActive) return;
       if (!activeFile || activeFile.loading || activeFile.error || activeFile.isBinary) {
         return;
       }
       openFindBar();
     });
-  }, [activeFile]);
+  }, [activeFile, isActive]);
 
   useDropdownDismiss(langMenuOpen, langMenuRef, () => setLangMenuOpen(false));
 
@@ -341,7 +342,14 @@ export function FileViewer({ theme, themeId }: FileViewerProps) {
             themeId={themeId}
             readOnly={false}
             filePath={activeFile.path}
-            highlightLine={hasUnsavedChanges ? undefined : activeFile.highlightLine}
+            sessionKey={activeFile.path}
+            isActive={isActive}
+            shouldPersistSession={() =>
+              useWorkspaceStore
+                .getState()
+                .openFiles.some((f) => f.path === activeFile.path)
+            }
+            highlightLine={activeFile.highlightLine}
             highlightTick={activeFile.highlightTick}
             search={{
               open: findOpen,

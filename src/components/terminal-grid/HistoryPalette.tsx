@@ -94,6 +94,9 @@ export function HistoryPalette({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
   const requestIdRef = useRef(0);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const hoveredByPointerRef = useRef(false);
+  const [pointerActive, setPointerActive] = useState(false);
 
   const fetchEntries = useCallback(async () => {
     const reqId = ++requestIdRef.current;
@@ -146,11 +149,43 @@ export function HistoryPalette({
   }, []);
 
   useEffect(() => {
+    if (!hoveredByPointerRef.current) {
+      setPointerActive(false);
+    }
+    hoveredByPointerRef.current = false;
+  }, [selectedIndex]);
+
+  useEffect(() => {
     const el = rowRefs.current[selectedIndex];
     if (el) {
       el.scrollIntoView({ block: 'nearest' });
     }
   }, [selectedIndex, entries]);
+
+  const handleRowMouseMove = (
+    idx: number,
+    e: React.MouseEvent<HTMLDivElement>,
+  ) => {
+    const prev = lastPointerRef.current;
+    if (!prev) {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (
+      Math.abs(e.clientX - prev.x) < 2 &&
+      Math.abs(e.clientY - prev.y) < 2
+    ) {
+      return;
+    }
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    if (!pointerActive) {
+      setPointerActive(true);
+    }
+    if (idx !== selectedIndex) {
+      hoveredByPointerRef.current = true;
+      setSelectedIndex(idx);
+    }
+  };
 
   const normalizedCurrentCwd = useMemo(() => normalizePath(cwd), [cwd]);
 
@@ -387,10 +422,10 @@ export function HistoryPalette({
                   ref={(el) => {
                     rowRefs.current[idx] = el;
                   }}
-                  onMouseEnter={() => setSelectedIndex(idx)}
+                  onMouseMove={(e) => handleRowMouseMove(idx, e)}
                   onClick={() => onSelect(entry.command, defaultRun)}
                   className={`group/row px-2 py-0.5 min-h-[24px] rounded-md flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    isSelected ? rowSelectedClass : rowHoverClass
+                    isSelected ? rowSelectedClass : pointerActive ? rowHoverClass : ''
                   }`}
                 >
                   <span

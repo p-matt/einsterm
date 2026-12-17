@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { CodeLanguageId } from '../lib/codeLanguages';
+import { deleteEditorSession } from '../lib/editorSessionCache';
 import {
   computeDropOnEmpty,
   computeResize,
@@ -70,6 +71,7 @@ export const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   historyMaxEntries: 10_000,
   includeNativeShellHistory: true,
   ignoreSpacePrefixed: true,
+  restoreOpenProfiles: true,
 };
 
 let idCounter = 1;
@@ -138,12 +140,32 @@ function createWorkspaceFromLayout(
   };
 }
 
+function extractSessionProfiles(
+  workspaces: Workspace[],
+  activeWorkspaceId: string,
+): { lastSessionProfileIds: string[]; lastActiveProfileId: string | null } {
+  const lastSessionProfileIds = workspaces
+    .map((w) => w.profileId)
+    .filter((id): id is string => id !== null)
+    .slice(0, MAX_WORKSPACE_TABS);
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+  const lastActiveProfileId = activeWs?.profileId ?? null;
+  return { lastSessionProfileIds, lastActiveProfileId };
+}
+
+function areStringArraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
 function persistAppConfig(state: {
   themeId: ThemeId;
   defaultWorkspaceConfig: WorkspaceLayoutConfig;
   profiles: WorkspaceProfile[];
   generalSettings: GeneralSettings;
   onboardingDismissed: boolean;
+  lastSessionProfileIds: string[];
+  lastActiveProfileId: string | null;
 }) {
   const payload: AppConfig = {
     theme: state.themeId,
@@ -151,6 +173,8 @@ function persistAppConfig(state: {
     profiles: state.profiles,
     general: state.generalSettings,
     onboardingDismissed: state.onboardingDismissed,
+    lastSessionProfileIds: state.lastSessionProfileIds,
+    lastActiveProfileId: state.lastActiveProfileId,
   };
   void saveConfig(payload).catch(() => {});
 }
@@ -177,6 +201,8 @@ interface WorkspaceStoreState {
   settingsTab: SettingsTab;
   releaseNotesOpen: boolean;
   onboardingDismissed: boolean;
+  lastSessionProfileIds: string[];
+  lastActiveProfileId: string | null;
   isProfileWindow: boolean;
   setupGuideOpen: boolean;
   toast: string | null;
@@ -284,6 +310,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   settingsTab: 'general',
   releaseNotesOpen: false,
   onboardingDismissed: false,
+  lastSessionProfileIds: [],
+  lastActiveProfileId: null,
   isProfileWindow: false,
   setupGuideOpen: false,
   toast: null,
@@ -317,20 +345,57 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         ...DEFAULT_GENERAL_SETTINGS,
         ...cfg.general,
       };
+      const savedSessionIds = cfg.lastSessionProfileIds ?? [];
+      const savedActiveProfileId = cfg.lastActiveProfileId ?? null;
 
-      const initialWs = matchedProfile
-        ? createWorkspaceFromLayout(
-            matchedProfile,
-            matchedProfile.name,
-            matchedProfile.color,
-            matchedProfile.id,
-          )
-        : createWorkspaceFromLayout(
+      let workspaces: Workspace[];
+      let activeWorkspaceId: string;
+      let leftOpen: boolean;
+      let rightOpen: boolean;
+
+      if (matchedProfile) {
+        const initialWs = createWorkspaceFromLayout(
+          matchedProfile,
+          matchedProfile.name,
+          matchedProfile.color,
+          matchedProfile.id,
+        );
+        workspaces = [initialWs];
+        activeWorkspaceId = initialWs.id;
+        leftOpen = matchedProfile.leftOpen;
+        rightOpen = matchedProfile.rightOpen;
+      } else {
+        const restoredProfiles = generalSettings.restoreOpenProfiles
+          ? savedSessionIds
+              .map((id) => cfg.profiles.find((p) => p.id === id))
+              .filter((p): p is WorkspaceProfile => p !== undefined)
+              .slice(0, MAX_WORKSPACE_TABS)
+          : [];
+
+        if (restoredProfiles.length > 0) {
+          workspaces = restoredProfiles.map((prof) =>
+            createWorkspaceFromLayout(prof, prof.name, prof.color, prof.id),
+          );
+          const activeIndex = savedActiveProfileId
+            ? restoredProfiles.findIndex((p) => p.id === savedActiveProfileId)
+            : -1;
+          const resolvedIndex = activeIndex >= 0 ? activeIndex : 0;
+          activeWorkspaceId = workspaces[resolvedIndex].id;
+          leftOpen = restoredProfiles[resolvedIndex].leftOpen;
+          rightOpen = restoredProfiles[resolvedIndex].rightOpen;
+        } else {
+          const initialWs = createWorkspaceFromLayout(
             cfg.defaultWorkspace,
             'Workspace 1',
             '#3B82F6',
             null,
           );
+          workspaces = [initialWs];
+          activeWorkspaceId = initialWs.id;
+          leftOpen = cfg.defaultWorkspace.leftOpen;
+          rightOpen = cfg.defaultWorkspace.rightOpen;
+        }
+      }
 
       set({
         configLoaded: true,
@@ -339,16 +404,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         profiles: cfg.profiles,
         generalSettings,
         onboardingDismissed,
+        lastSessionProfileIds: savedSessionIds,
+        lastActiveProfileId: savedActiveProfileId,
         isProfileWindow,
         setupGuideOpen: shouldOpenGuide,
-        workspaces: [initialWs],
-        activeWorkspaceId: initialWs.id,
-        leftOpen: matchedProfile
-          ? matchedProfile.leftOpen
-          : cfg.defaultWorkspace.leftOpen,
-        rightOpen: matchedProfile
-          ? matchedProfile.rightOpen
-          : cfg.defaultWorkspace.rightOpen,
+        workspaces,
+        activeWorkspaceId,
+        leftOpen,
+        rightOpen,
       });
 
       if (isFirstLaunch && !isProfileWindow) {
@@ -358,6 +421,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           profiles: cfg.profiles,
           generalSettings,
           onboardingDismissed,
+          lastSessionProfileIds: savedSessionIds,
+          lastActiveProfileId: savedActiveProfileId,
         });
       }
     } catch {
@@ -373,6 +438,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         profiles: cfg.profiles,
         generalSettings: { ...DEFAULT_GENERAL_SETTINGS, ...cfg.general },
         onboardingDismissed: Boolean(cfg.onboardingDismissed),
+        lastSessionProfileIds: cfg.lastSessionProfileIds ?? [],
+        lastActiveProfileId: cfg.lastActiveProfileId ?? null,
       });
     } catch {
       // Ignore outside Tauri runtime.
@@ -441,8 +508,20 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   deleteProfile: (profileId) => {
     set((state) => {
       const profiles = state.profiles.filter((p) => p.id !== profileId);
-      persistAppConfig({ ...state, profiles });
-      return { profiles };
+      const lastSessionProfileIds = state.lastSessionProfileIds.filter(
+        (id) => id !== profileId,
+      );
+      const lastActiveProfileId =
+        state.lastActiveProfileId === profileId
+          ? null
+          : state.lastActiveProfileId;
+      persistAppConfig({
+        ...state,
+        profiles,
+        lastSessionProfileIds,
+        lastActiveProfileId,
+      });
+      return { profiles, lastSessionProfileIds, lastActiveProfileId };
     });
   },
 
@@ -490,7 +569,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     );
     const resolvedPath = existing?.path ?? path;
 
-    if (existing && existing.draft !== undefined && existing.draft !== existing.content) {
+    if (existing && !existing.loading && !existing.error) {
       set((state) => ({
         openFiles: highlightLine
           ? state.openFiles.map((f) =>
@@ -507,6 +586,31 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         rightTab: 'files',
         rightOpen: true,
       }));
+
+      if (existing.draft === undefined) {
+        try {
+          const response = await readFileContent(resolvedPath);
+          set((state) => ({
+            openFiles: state.openFiles.map((f) =>
+              f.path === resolvedPath &&
+              f.draft === undefined &&
+              (f.content !== response.content ||
+                f.sizeBytes !== response.sizeBytes ||
+                f.isBinary !== response.isBinary)
+                ? {
+                    ...f,
+                    name: response.name,
+                    content: response.content,
+                    sizeBytes: response.sizeBytes,
+                    isBinary: response.isBinary,
+                  }
+                : f,
+            ),
+          }));
+        } catch {
+          // Ignore background refresh errors on an already-loaded file.
+        }
+      }
       return;
     }
 
@@ -577,7 +681,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     }
   },
 
-  closeOpenFile: (path) =>
+  closeOpenFile: (path) => {
+    deleteEditorSession(path);
     set((state) => {
       const remaining = state.openFiles.filter((f) => f.path !== path);
       const nextActive =
@@ -588,7 +693,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         openFiles: remaining,
         activeFilePath: nextActive,
       };
-    }),
+    });
+  },
 
   setActiveFilePath: (path) => set({ activeFilePath: path }),
 
@@ -703,11 +809,23 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         profile.color,
         profile.id,
       );
+      const nextWorkspaces = [ws];
+      const session =
+        state.configLoaded && !state.isProfileWindow
+          ? extractSessionProfiles(nextWorkspaces, ws.id)
+          : {
+              lastSessionProfileIds: state.lastSessionProfileIds,
+              lastActiveProfileId: state.lastActiveProfileId,
+            };
+      if (state.configLoaded && !state.isProfileWindow) {
+        persistAppConfig({ ...state, ...session });
+      }
       set({
-        workspaces: [ws],
+        workspaces: nextWorkspaces,
         activeWorkspaceId: ws.id,
         leftOpen: profile.leftOpen,
         rightOpen: profile.rightOpen,
+        ...session,
       });
       return true;
     }
@@ -715,7 +833,24 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
   showToast: (message) => set({ toast: message }),
 
-  setActiveWorkspace: (id) => set({ activeWorkspaceId: id }),
+  setActiveWorkspace: (id) =>
+    set((state) => {
+      if (state.activeWorkspaceId === id) return state;
+      if (!state.configLoaded || state.isProfileWindow) {
+        return { activeWorkspaceId: id };
+      }
+      const session = extractSessionProfiles(state.workspaces, id);
+      if (
+        !areStringArraysEqual(
+          session.lastSessionProfileIds,
+          state.lastSessionProfileIds,
+        ) ||
+        session.lastActiveProfileId !== state.lastActiveProfileId
+      ) {
+        persistAppConfig({ ...state, ...session });
+      }
+      return { activeWorkspaceId: id, ...session };
+    }),
 
   addDefaultWorkspace: () =>
     set((state) => {
@@ -730,11 +865,27 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         '#94A3B8',
         null,
       );
+      const nextWorkspaces = [...state.workspaces, ws];
+      const session =
+        state.configLoaded && !state.isProfileWindow
+          ? extractSessionProfiles(nextWorkspaces, ws.id)
+          : {
+              lastSessionProfileIds: state.lastSessionProfileIds,
+              lastActiveProfileId: state.lastActiveProfileId,
+            };
+      if (
+        state.configLoaded &&
+        !state.isProfileWindow &&
+        session.lastActiveProfileId !== state.lastActiveProfileId
+      ) {
+        persistAppConfig({ ...state, ...session });
+      }
       return {
-        workspaces: [...state.workspaces, ws],
+        workspaces: nextWorkspaces,
         activeWorkspaceId: ws.id,
         leftOpen: state.defaultWorkspaceConfig.leftOpen,
         rightOpen: state.defaultWorkspaceConfig.rightOpen,
+        ...session,
       };
     }),
 
@@ -750,11 +901,23 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         profile.color,
         profile.id,
       );
+      const nextWorkspaces = [...state.workspaces, ws];
+      const session =
+        state.configLoaded && !state.isProfileWindow
+          ? extractSessionProfiles(nextWorkspaces, ws.id)
+          : {
+              lastSessionProfileIds: state.lastSessionProfileIds,
+              lastActiveProfileId: state.lastActiveProfileId,
+            };
+      if (state.configLoaded && !state.isProfileWindow) {
+        persistAppConfig({ ...state, ...session });
+      }
       return {
-        workspaces: [...state.workspaces, ws],
+        workspaces: nextWorkspaces,
         activeWorkspaceId: ws.id,
         leftOpen: profile.leftOpen,
         rightOpen: profile.rightOpen,
+        ...session,
       };
     });
     return true;
@@ -854,9 +1017,28 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         state.activeWorkspaceId === id
           ? remaining[remaining.length - 1].id
           : state.activeWorkspaceId;
+      const session =
+        state.configLoaded && !state.isProfileWindow
+          ? extractSessionProfiles(remaining, nextActive)
+          : {
+              lastSessionProfileIds: state.lastSessionProfileIds,
+              lastActiveProfileId: state.lastActiveProfileId,
+            };
+      if (
+        state.configLoaded &&
+        !state.isProfileWindow &&
+        (!areStringArraysEqual(
+          session.lastSessionProfileIds,
+          state.lastSessionProfileIds,
+        ) ||
+          session.lastActiveProfileId !== state.lastActiveProfileId)
+      ) {
+        persistAppConfig({ ...state, ...session });
+      }
       return {
         workspaces: remaining,
         activeWorkspaceId: nextActive,
+        ...session,
       };
     }),
 

@@ -54,14 +54,16 @@ export function ReleaseNotesModal({ theme }: ReleaseNotesModalProps) {
   return (
     <div
       onClick={() => setReleaseNotesOpen(false)}
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        theme.id === 'glass' ? 'bg-black/55' : 'bg-black/60 backdrop-blur-xs'
+      }`}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Release Notes"
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-2xl h-[min(560px,84vh)] rounded-2xl border shadow-2xl overflow-hidden flex flex-col ${theme.panelBg}`}
+        className={`w-full max-w-2xl h-[min(560px,84vh)] rounded-2xl border shadow-2xl overflow-hidden flex flex-col ${theme.modalBg}`}
       >
         {/* Top Bar */}
         <div

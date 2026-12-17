@@ -75,7 +75,17 @@ export function RightSidebar({ theme, width }: RightSidebarProps) {
         />
       </div>
 
-      {rightTab === 'files' && <FileViewer theme={theme} themeId={themeId} />}
+      <div
+        className={
+          rightTab === 'files' ? 'flex-1 flex flex-col min-h-0 min-w-0' : 'hidden'
+        }
+      >
+        <FileViewer
+          theme={theme}
+          themeId={themeId}
+          isActive={rightTab === 'files'}
+        />
+      </div>
     </aside>
   );
 }

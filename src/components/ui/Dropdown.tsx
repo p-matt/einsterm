@@ -5,7 +5,7 @@ import type { ThemeDefinition, ThemeId } from '../../lib/themes';
 export const MENU_SURFACE_CLASSES: Record<ThemeId, string> = {
   obsidian: 'bg-[#161920] border-[#2A2E39] text-zinc-200',
   paper: 'bg-white border-zinc-200 text-zinc-800',
-  glass: 'bg-[#121624]/92 backdrop-blur-xl border-white/[0.16] text-white',
+  glass: 'bg-[#121624]/95 border-white/[0.16] text-white',
   midnight: 'bg-[#1A1E2E] border-[#2E3550] text-[#C8D3F5]',
 };
 
