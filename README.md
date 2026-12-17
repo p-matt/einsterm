@@ -2,7 +2,7 @@
 
 Fast, local-first multi-terminal workspace with discrete grid layouts, an integrated file & Git inspector, and reusable profiles — built with **Tauri v2**, **Rust**, and **React**.
 
-[![CI](https://github.com/p-matt/einsterm/actions/workflows/ci.yml/badge.svg)](https://github.com/p-matt/einsterm/actions/workflows/ci.yml)
+[![CircleCI](https://dl.circleci.com/status-badge/img/gh/p-matt/einsterm/tree/main.svg?style=svg)](https://dl.circleci.com/status-badge/redirect/gh/p-matt/einsterm/tree/main)
 [![Release](https://img.shields.io/github/v/release/p-matt/einsterm)](https://github.com/p-matt/einsterm/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
