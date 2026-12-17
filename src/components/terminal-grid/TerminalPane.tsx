@@ -1169,6 +1169,51 @@ export function TerminalPane({
         return false;
       }
 
+      const isCopyKey = e.key.toLowerCase() === 'c' || e.code === 'KeyC';
+      if (isCopyKey && !e.altKey) {
+        if (!IS_MAC && e.ctrlKey && !e.metaKey && !e.shiftKey && terminal.hasSelection()) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.type === 'keydown') {
+            suppressedKey = e.key;
+            const selection = terminal.getSelection();
+            if (selection) {
+              void writeClipboardText(selection);
+            }
+            terminal.clearSelection();
+          }
+          return false;
+        }
+
+        if (!IS_MAC && e.ctrlKey && e.shiftKey && !e.metaKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.type === 'keydown') {
+            suppressedKey = e.key;
+            if (terminal.hasSelection()) {
+              const selection = terminal.getSelection();
+              if (selection) {
+                void writeClipboardText(selection);
+              }
+            }
+          }
+          return false;
+        }
+
+        if (IS_MAC && e.metaKey && !e.ctrlKey && !e.shiftKey && terminal.hasSelection()) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.type === 'keydown') {
+            suppressedKey = e.key;
+            const selection = terminal.getSelection();
+            if (selection) {
+              void writeClipboardText(selection);
+            }
+          }
+          return false;
+        }
+      }
+
       if (
         (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
         !e.altKey &&
