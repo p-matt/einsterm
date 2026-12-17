@@ -61,11 +61,12 @@ pub struct SpawnPtyResponse {
     pub cwd: String,
 }
 
-/// Resolved shell executable, arguments, and short display name.
+/// Resolved shell executable, arguments, environment overrides, and short display name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellSpec {
     pub program: String,
     pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
     pub display_name: String,
 }
 
@@ -181,6 +182,9 @@ impl PtyManager {
         cmd.cwd(&resolved_cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        for (key, value) in &shell.env {
+            cmd.env(key, value);
+        }
 
         let child = pair
             .slave
@@ -460,6 +464,7 @@ pub fn detect_default_shell_with_options(options: PtySpawnOptions) -> ShellSpec 
             return ShellSpec {
                 program: pwsh.to_string_lossy().into_owned(),
                 args: ps_prompt_args(),
+                env: Vec::new(),
                 display_name: "pwsh".to_string(),
             };
         }
@@ -468,6 +473,7 @@ pub fn detect_default_shell_with_options(options: PtySpawnOptions) -> ShellSpec 
             return ShellSpec {
                 program: powershell.to_string_lossy().into_owned(),
                 args: ps_prompt_args(),
+                env: Vec::new(),
                 display_name: "powershell".to_string(),
             };
         }
@@ -479,6 +485,7 @@ pub fn detect_default_shell_with_options(options: PtySpawnOptions) -> ShellSpec 
             return ShellSpec {
                 program: path.to_string_lossy().into_owned(),
                 args: ps_prompt_args(),
+                env: Vec::new(),
                 display_name: "powershell".to_string(),
             };
         }
@@ -490,6 +497,7 @@ pub fn detect_default_shell_with_options(options: PtySpawnOptions) -> ShellSpec 
         ShellSpec {
             program: comspec,
             args: Vec::new(),
+            env: Vec::new(),
             display_name: "cmd".to_string(),
         }
     }
@@ -516,18 +524,209 @@ pub fn detect_default_shell_with_options(options: PtySpawnOptions) -> ShellSpec 
             .unwrap_or("sh")
             .to_string();
 
-        let args = if cfg!(target_os = "macos") {
-            vec!["-l".to_string()]
+        let (args, env) = if display_name == "bash"
+            && let Some(rc_path) = prepare_bash_rcfile()
+        {
+            (
+                vec![
+                    "--rcfile".to_string(),
+                    rc_path.to_string_lossy().into_owned(),
+                    "-i".to_string(),
+                ],
+                Vec::new(),
+            )
+        } else if display_name == "zsh"
+            && let Some(zdotdir) = prepare_zsh_zdotdir()
+        {
+            let args = if cfg!(target_os = "macos") {
+                vec!["-l".to_string()]
+            } else {
+                Vec::new()
+            };
+            let env = vec![
+                (
+                    "EINSTERM_ORIG_ZDOTDIR".to_string(),
+                    std::env::var("ZDOTDIR").unwrap_or_default(),
+                ),
+                (
+                    "ZDOTDIR".to_string(),
+                    zdotdir.to_string_lossy().into_owned(),
+                ),
+            ];
+            (args, env)
         } else {
-            Vec::new()
+            let args = if cfg!(target_os = "macos") {
+                vec!["-l".to_string()]
+            } else {
+                Vec::new()
+            };
+            (args, Vec::new())
         };
 
         ShellSpec {
             program,
             args,
+            env,
             display_name,
         }
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+const BASH_RC_SCRIPT: &str = r##"if [ -f /etc/bash.bashrc ]; then . /etc/bash.bashrc; fi
+if [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
+
+__et_orig_pc=""
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+  for __et_pc_item in "${PROMPT_COMMAND[@]}"; do
+    [ -n "$__et_pc_item" ] && __et_orig_pc="${__et_orig_pc:+$__et_orig_pc; }$__et_pc_item"
+  done
+  unset __et_pc_item
+elif [ -n "${PROMPT_COMMAND:-}" ]; then
+  __et_orig_pc="$PROMPT_COMMAND"
+fi
+
+__et_ready=0
+__et_in_cmd=0
+__et_cmd=""
+
+__et_preexec() {
+  [ "$__et_ready" -eq 1 ] || return 0
+  [ "$__et_in_cmd" -eq 0 ] || return 0
+  [ -n "${COMP_LINE:-}" ] && return 0
+  case "$BASH_COMMAND" in
+    __et_prompt_cmd|__et_prompt_cmd\ *|__et_*) return 0 ;;
+  esac
+  __et_cmd="$BASH_COMMAND"
+  __et_in_cmd=1
+}
+
+__et_prompt_cmd() {
+  local __et_ec=$?
+  if [ "$__et_in_cmd" -eq 1 ]; then
+    __et_in_cmd=0
+    if [ -n "$__et_cmd" ]; then
+      if command -v base64 >/dev/null 2>&1; then
+        local __et_b64
+        __et_b64=$(builtin printf '%s' "$__et_cmd" | base64 | tr -d '\r\n')
+        builtin printf '\033]633;ET;%s;%s\007' "$__et_ec" "$__et_b64"
+      else
+        builtin printf '\033]633;E;%s\007' "$__et_cmd"
+      fi
+    fi
+    __et_cmd=""
+  fi
+  if [ -n "$__et_orig_pc" ]; then
+    eval "$__et_orig_pc"
+  fi
+  builtin printf '\033]9;9;%s\007' "$PWD"
+  case "$PS1" in
+    *'633;B'*) ;;
+    *) PS1="${PS1}\[\e]633;B\a\]" ;;
+  esac
+  __et_ready=1
+}
+
+PROMPT_COMMAND="__et_prompt_cmd"
+trap '__et_preexec' DEBUG
+"##;
+
+#[cfg(not(target_os = "windows"))]
+const ZSH_ENV_SCRIPT: &str = r##"__et_orig_zdotdir="${EINSTERM_ORIG_ZDOTDIR:-$HOME}"
+if [ -f "$__et_orig_zdotdir/.zshenv" ]; then
+  ZDOTDIR="$__et_orig_zdotdir" builtin source "$__et_orig_zdotdir/.zshenv"
+fi
+"##;
+
+#[cfg(not(target_os = "windows"))]
+const ZSH_PROFILE_SCRIPT: &str = r##"__et_orig_zdotdir="${EINSTERM_ORIG_ZDOTDIR:-$HOME}"
+if [ -f "$__et_orig_zdotdir/.zprofile" ]; then
+  ZDOTDIR="$__et_orig_zdotdir" builtin source "$__et_orig_zdotdir/.zprofile"
+fi
+"##;
+
+#[cfg(not(target_os = "windows"))]
+const ZSH_RC_SCRIPT: &str = r##"__et_orig_zdotdir="${EINSTERM_ORIG_ZDOTDIR:-$HOME}"
+if [ -n "$EINSTERM_ORIG_ZDOTDIR" ]; then
+  export ZDOTDIR="$EINSTERM_ORIG_ZDOTDIR"
+else
+  unset ZDOTDIR
+fi
+unset EINSTERM_ORIG_ZDOTDIR
+if [ -f "$__et_orig_zdotdir/.zshrc" ]; then
+  builtin source "$__et_orig_zdotdir/.zshrc"
+fi
+
+__et_in_cmd=0
+__et_cmd=""
+
+__et_preexec() {
+  __et_cmd="$1"
+  __et_in_cmd=1
+}
+
+__et_precmd() {
+  local __et_ec=$?
+  if [ "$__et_in_cmd" -eq 1 ]; then
+    __et_in_cmd=0
+    if [ -n "$__et_cmd" ]; then
+      if command -v base64 >/dev/null 2>&1; then
+        local __et_b64
+        __et_b64=$(builtin printf '%s' "$__et_cmd" | base64 | tr -d '\r\n')
+        builtin printf '\033]633;ET;%s;%s\007' "$__et_ec" "$__et_b64"
+      else
+        builtin printf '\033]633;E;%s\007' "$__et_cmd"
+      fi
+    fi
+    __et_cmd=""
+  fi
+  builtin printf '\033]9;9;%s\007' "$PWD"
+  case "$PS1" in
+    *'633;B'*) ;;
+    *) PS1="${PS1}%{"$'\033]633;B\007'"%}" ;;
+  esac
+}
+
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec __et_preexec
+add-zsh-hook precmd __et_precmd
+"##;
+
+#[cfg(not(target_os = "windows"))]
+fn write_integration_file(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::read_to_string(path).ok().as_deref() == Some(content) {
+        return Ok(());
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("einsterm");
+    let tmp_path = path.with_file_name(format!("{file_name}.{}.tmp", Uuid::new_v4().simple()));
+    std::fs::write(&tmp_path, content)?;
+    std::fs::rename(&tmp_path, path)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn prepare_bash_rcfile() -> Option<PathBuf> {
+    let base = std::env::temp_dir().join("einsterm-shell-integration");
+    let rc_path = base.join("bashrc");
+    write_integration_file(&rc_path, BASH_RC_SCRIPT).ok()?;
+    Some(rc_path)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn prepare_zsh_zdotdir() -> Option<PathBuf> {
+    let zdotdir = std::env::temp_dir()
+        .join("einsterm-shell-integration")
+        .join("zsh");
+    write_integration_file(&zdotdir.join(".zshenv"), ZSH_ENV_SCRIPT).ok()?;
+    write_integration_file(&zdotdir.join(".zprofile"), ZSH_PROFILE_SCRIPT).ok()?;
+    write_integration_file(&zdotdir.join(".zshrc"), ZSH_RC_SCRIPT).ok()?;
+    Some(zdotdir)
 }
 
 #[cfg(target_os = "windows")]
