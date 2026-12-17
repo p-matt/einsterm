@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+@import "./styles/themes.css";
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+  background-color: var(--et-app-bg);
+  color: var(--et-text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

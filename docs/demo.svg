@@ -1,0 +1,870 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 580" width="960" height="580" role="img" aria-label="EinsTerm workspace demo showing discrete 2x2 terminal grid, zero-reflow pane spawn with ghost history, inline Git diff inspector, and synchronized themes">
+  <defs>
+    <radialGradient id="stage-glow" cx="50%" cy="0%" r="75%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.11"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="win-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.52"/>
+    </filter>
+
+    <clipPath id="win-clip">
+      <rect x="28" y="24" width="904" height="504" rx="12"/>
+    </clipPath>
+
+    <clipPath id="work-clip">
+      <rect x="28" y="62" width="904" height="466"/>
+    </clipPath>
+
+    <clipPath id="sidebar-clip">
+      <rect x="636" y="62" width="296" height="466"/>
+    </clipPath>
+
+    <style><![CDATA[
+      .sans {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+      }
+      .mono {
+        font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      /* ── Synchronized 16s Theme Morphing (Obsidian -> Midnight -> Paper -> Obsidian) ── */
+      @keyframes theme-app {
+        0%, 76%, 98%, 100% { fill: #0B0C0E; }
+        80%, 84% { fill: #0F111A; }
+        88%, 92% { fill: #F6F7F9; }
+      }
+      @keyframes theme-topbar {
+        0%, 76%, 98%, 100% { fill: #111318; }
+        80%, 84% { fill: #161925; }
+        88%, 92% { fill: #FFFFFF; }
+      }
+      @keyframes theme-tabrail {
+        0%, 76%, 98%, 100% { fill: #0B0C0E; }
+        80%, 84% { fill: #0F111A; }
+        88%, 92% { fill: #F1F3F6; }
+      }
+      @keyframes theme-tab-active {
+        0%, 76%, 98%, 100% { fill: #1B1F29; }
+        80%, 84% { fill: #222840; }
+        88%, 92% { fill: #FFFFFF; }
+      }
+      @keyframes theme-panel {
+        0%, 76%, 98%, 100% { fill: #13151A; }
+        80%, 84% { fill: #161925; }
+        88%, 92% { fill: #FFFFFF; }
+      }
+      @keyframes theme-term {
+        0%, 76%, 98%, 100% { fill: #0E1014; }
+        80%, 84% { fill: #121520; }
+        88%, 92% { fill: #FFFFFF; }
+      }
+      @keyframes theme-hdr {
+        0%, 76%, 98%, 100% { fill: #151820; }
+        80%, 84% { fill: #1A1E2E; }
+        88%, 92% { fill: #F8F9FB; }
+      }
+      @keyframes theme-hdr-focus {
+        0%, 76%, 98%, 100% { fill: #1B1F2A; }
+        80%, 84% { fill: #222840; }
+        88%, 92% { fill: #ECEFF4; }
+      }
+      @keyframes theme-empty-bg {
+        0%, 76%, 98%, 100% { fill: #121419; }
+        80%, 84% { fill: #151824; }
+        88%, 92% { fill: #FFFFFF; }
+      }
+      @keyframes theme-border {
+        0%, 76%, 98%, 100% { stroke: #22252D; }
+        80%, 84% { stroke: #252A3F; }
+        88%, 92% { stroke: #E4E4E7; }
+      }
+      @keyframes theme-border-focus {
+        0%, 76%, 98%, 100% { stroke: #333A4A; }
+        80%, 84% { stroke: #3E486B; }
+        88%, 92% { stroke: #CBD5E1; }
+      }
+      @keyframes theme-txt-strong {
+        0%, 76%, 98%, 100% { fill: #F4F4F5; }
+        80%, 84% { fill: #E2E8F0; }
+        88%, 92% { fill: #18181B; }
+      }
+      @keyframes theme-txt-primary {
+        0%, 76%, 98%, 100% { fill: #E4E4E7; }
+        80%, 84% { fill: #C8D3F5; }
+        88%, 92% { fill: #18181B; }
+      }
+      @keyframes theme-txt-muted {
+        0%, 76%, 98%, 100% { fill: #71717A; }
+        80%, 84% { fill: #565F89; }
+        88%, 92% { fill: #71717A; }
+      }
+      @keyframes theme-txt-muted-stroke {
+        0%, 76%, 98%, 100% { stroke: #71717A; }
+        80%, 84% { stroke: #565F89; }
+        88%, 92% { stroke: #71717A; }
+      }
+      @keyframes theme-accent {
+        0%, 76%, 98%, 100% { fill: #60A5FA; }
+        80%, 84% { fill: #82AAFF; }
+        88%, 92% { fill: #2563EB; }
+      }
+      @keyframes theme-accent-stroke {
+        0%, 76%, 98%, 100% { stroke: #60A5FA; }
+        80%, 84% { stroke: #82AAFF; }
+        88%, 92% { stroke: #2563EB; }
+      }
+      @keyframes theme-syn-green {
+        0%, 76%, 98%, 100% { fill: #34D399; }
+        80%, 84% { fill: #C3E88D; }
+        88%, 92% { fill: #059669; }
+      }
+      @keyframes theme-syn-cyan {
+        0%, 76%, 98%, 100% { fill: #22D3EE; }
+        80%, 84% { fill: #86E1FC; }
+        88%, 92% { fill: #0891B2; }
+      }
+      @keyframes theme-syn-amber {
+        0%, 76%, 98%, 100% { fill: #FBBF24; }
+        80%, 84% { fill: #FFC777; }
+        88%, 92% { fill: #D97706; }
+      }
+      @keyframes theme-syn-rose {
+        0%, 76%, 98%, 100% { fill: #F87171; }
+        80%, 84% { fill: #FF757F; }
+        88%, 92% { fill: #DC2626; }
+      }
+
+      .app-bg { animation: theme-app 16s ease-in-out infinite; }
+      .topbar-bg { animation: theme-topbar 16s ease-in-out infinite; }
+      .tabrail-bg { animation: theme-tabrail 16s ease-in-out infinite; }
+      .tab-active-bg { animation: theme-tab-active 16s ease-in-out infinite; }
+      .panel-bg { animation: theme-panel 16s ease-in-out infinite; }
+      .term-bg { animation: theme-term 16s ease-in-out infinite; }
+      .term-hdr { animation: theme-hdr 16s ease-in-out infinite; }
+      .term-hdr-focus { animation: theme-hdr-focus 16s ease-in-out infinite; }
+      .empty-bg { animation: theme-empty-bg 16s ease-in-out infinite; }
+      .bdr { animation: theme-border 16s ease-in-out infinite; }
+      .bdr-focus { animation: theme-border-focus 16s ease-in-out infinite; }
+      .txt-strong { animation: theme-txt-strong 16s ease-in-out infinite; }
+      .txt-primary { animation: theme-txt-primary 16s ease-in-out infinite; }
+      .txt-muted { animation: theme-txt-muted 16s ease-in-out infinite; }
+      .stroke-muted { animation: theme-txt-muted-stroke 16s ease-in-out infinite; }
+      .txt-accent { animation: theme-accent 16s ease-in-out infinite; }
+      .stroke-accent { animation: theme-accent-stroke 16s ease-in-out infinite; }
+      .syn-green { animation: theme-syn-green 16s ease-in-out infinite; }
+      .syn-cyan { animation: theme-syn-cyan 16s ease-in-out infinite; }
+      .syn-amber { animation: theme-syn-amber 16s ease-in-out infinite; }
+      .syn-rose { animation: theme-syn-rose 16s ease-in-out infinite; }
+
+      /* ── Scene 3: Zero-Distortion Sidebar Slide & Grid Narrowing ── */
+      @keyframes shift-left-148 {
+        0%, 47% { transform: translateX(0px); }
+        53%, 70% { transform: translateX(-148px); }
+        76%, 100% { transform: translateX(0px); }
+      }
+      @keyframes slide-sidebar {
+        0%, 47% { transform: translateX(296px); }
+        53%, 70% { transform: translateX(0px); }
+        76%, 100% { transform: translateX(296px); }
+      }
+      .cap-col0,
+      .col1-shift,
+      .cap-col1 {
+        animation: shift-left-148 16s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+      .right-sidebar {
+        animation: slide-sidebar 16s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+
+      /* ── TopBar Right-Toggle Active Fill & 4th Grid Cell ── */
+      @keyframes right-toggle-fill {
+        0%, 47% { opacity: 0; }
+        50%, 72% { opacity: 1; }
+        76%, 100% { opacity: 0; }
+      }
+      .right-toggle-active {
+        animation: right-toggle-fill 16s ease-in-out infinite;
+      }
+
+      @keyframes cell4-tab-icon {
+        0%, 24% { opacity: 0.14; }
+        27%, 95% { opacity: 0.72; }
+        98%, 100% { opacity: 0.14; }
+      }
+      .tab-cell4 {
+        animation: cell4-tab-icon 16s ease-in-out infinite;
+      }
+
+      /* ── Focus Swap: Pane 1 (0..24%) -> Pane 4 (26..96%) -> Pane 1 (98.5..100%) ── */
+      @keyframes pane1-focus-vis {
+        0%, 24% { opacity: 1; }
+        26%, 96% { opacity: 0; }
+        98.5%, 100% { opacity: 1; }
+      }
+      @keyframes pane1-title-dim {
+        0%, 24% { opacity: 1; }
+        26%, 96% { opacity: 0.65; }
+        98.5%, 100% { opacity: 1; }
+      }
+      .pane1-focus-ring { animation: pane1-focus-vis 16s ease-in-out infinite; }
+      .pane1-title-group { animation: pane1-title-dim 16s ease-in-out infinite; }
+
+      /* ── Pane 1 Terminal Lines (Scene 1) ── */
+      @keyframes p1-l2 { 0%, 4% { opacity: 0; } 6%, 100% { opacity: 1; } }
+      @keyframes p1-l3 { 0%, 8% { opacity: 0; } 10%, 100% { opacity: 1; } }
+      @keyframes p1-l4 { 0%, 12% { opacity: 0; } 14%, 100% { opacity: 1; } }
+      @keyframes p1-l5 { 0%, 16% { opacity: 0; } 18%, 100% { opacity: 1; } }
+      .p1-l2 { animation: p1-l2 16s ease-out infinite; }
+      .p1-l3 { animation: p1-l3 16s ease-out infinite; }
+      .p1-l4 { animation: p1-l4 16s ease-out infinite; }
+      .p1-l5 { animation: p1-l5 16s ease-out infinite; }
+
+      /* ── Empty Slot Card & Spawn Pulse (Scene 1 -> Scene 2 -> Reset) ── */
+      @keyframes empty-slot-vis {
+        0%, 23% { opacity: 1; }
+        25.5%, 95.5% { opacity: 0; }
+        98.5%, 100% { opacity: 1; }
+      }
+      @keyframes empty-slot-hover {
+        0%, 19% { opacity: 0; }
+        22%, 25% { opacity: 1; }
+        26%, 100% { opacity: 0; }
+      }
+      @keyframes spawn-pulse {
+        0%, 22% { transform: scale(1); }
+        24% { transform: scale(0.92); }
+        25.5%, 100% { transform: scale(1); }
+      }
+      @keyframes pane4-vis {
+        0%, 24% { opacity: 0; }
+        26.5%, 95.5% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      .empty-slot-group { animation: empty-slot-vis 16s ease-in-out infinite; }
+      .empty-hover-ring { animation: empty-slot-hover 16s ease-in-out infinite; }
+      .empty-plus-btn {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: spawn-pulse 16s ease-in-out infinite;
+      }
+      .pane4-group { animation: pane4-vis 16s ease-in-out infinite; }
+
+      /* ── Pane 4 Typing, Inline Ghost Suggestion & Git Output (Scene 2) ── */
+      @keyframes p4-cmd-typed {
+        0%, 27% { opacity: 0; }
+        28.5%, 35.5% { opacity: 1; }
+        36.2%, 100% { opacity: 0; }
+      }
+      @keyframes p4-ghost-dim {
+        0%, 29% { opacity: 0; }
+        31%, 34.5% { opacity: 1; }
+        36%, 100% { opacity: 0; }
+      }
+      @keyframes p4-ghost-accepted {
+        0%, 34.5% { opacity: 0; }
+        36%, 96% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      @keyframes p4-out1 {
+        0%, 37.5% { opacity: 0; }
+        39%, 96% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      @keyframes p4-out2 {
+        0%, 39.5% { opacity: 0; }
+        41%, 96% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      @keyframes p4-out3 {
+        0%, 41.5% { opacity: 0; }
+        43%, 96% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      @keyframes p4-out4 {
+        0%, 43.5% { opacity: 0; }
+        45%, 96% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      @keyframes p4-prompt2 {
+        0%, 45.5% { opacity: 0; }
+        47%, 96% { opacity: 1; }
+        98%, 100% { opacity: 0; }
+      }
+      .p4-cmd-typed { animation: p4-cmd-typed 16s ease-out infinite; }
+      .p4-ghost-dim { animation: p4-ghost-dim 16s ease-out infinite; }
+      .p4-ghost-accepted { animation: p4-ghost-accepted 16s ease-out infinite; }
+      .p4-out1 { animation: p4-out1 16s ease-out infinite; }
+      .p4-out2 { animation: p4-out2 16s ease-out infinite; }
+      .p4-out3 { animation: p4-out3 16s ease-out infinite; }
+      .p4-out4 { animation: p4-out4 16s ease-out infinite; }
+      .p4-prompt2 { animation: p4-prompt2 16s ease-out infinite; }
+
+      /* ── Blinking Cursor ── */
+      @keyframes cursor-blink {
+        0%, 49% { opacity: 0.92; }
+        50%, 100% { opacity: 0.15; }
+      }
+      .cursor-blink { animation: cursor-blink 1.05s steps(1, end) infinite; }
+
+      /* ── Diff Lines Stagger inside Right Sidebar (Scene 3) ── */
+      @keyframes diff-l1 { 0%, 53% { opacity: 0; } 55%, 74% { opacity: 1; } 76%, 100% { opacity: 0; } }
+      @keyframes diff-l2 { 0%, 55% { opacity: 0; } 57%, 74% { opacity: 1; } 76%, 100% { opacity: 0; } }
+      @keyframes diff-l3 { 0%, 57% { opacity: 0; } 59%, 74% { opacity: 1; } 76%, 100% { opacity: 0; } }
+      @keyframes diff-l4 { 0%, 59% { opacity: 0; } 61%, 74% { opacity: 1; } 76%, 100% { opacity: 0; } }
+      .diff-l1 { animation: diff-l1 16s ease-out infinite; }
+      .diff-l2 { animation: diff-l2 16s ease-out infinite; }
+      .diff-l3 { animation: diff-l3 16s ease-out infinite; }
+      .diff-l4 { animation: diff-l4 16s ease-out infinite; }
+
+      /* ── Scene 4 Floating Theme Pill Badges (TopBar Drag Space) ── */
+      @keyframes badge-midnight {
+        0%, 77% { opacity: 0; transform: translateY(3px); }
+        79.5%, 84.5% { opacity: 1; transform: translateY(0px); }
+        86.5%, 100% { opacity: 0; transform: translateY(-2px); }
+      }
+      @keyframes badge-paper {
+        0%, 85.5% { opacity: 0; transform: translateY(3px); }
+        88%, 92.5% { opacity: 1; transform: translateY(0px); }
+        94.5%, 100% { opacity: 0; transform: translateY(-2px); }
+      }
+      @keyframes badge-obsidian {
+        0%, 93.5% { opacity: 0; transform: translateY(3px); }
+        95.5%, 97.8% { opacity: 1; transform: translateY(0px); }
+        99.5%, 100% { opacity: 0; transform: translateY(-2px); }
+      }
+      .badge-midnight { animation: badge-midnight 16s ease-out infinite; }
+      .badge-paper { animation: badge-paper 16s ease-out infinite; }
+      .badge-obsidian { animation: badge-obsidian 16s ease-out infinite; }
+
+      /* ── Bottom Caption Rail Sync ── */
+      @keyframes cap-s1 {
+        0%, 23% { opacity: 1; }
+        25%, 98% { opacity: 0.36; }
+        99.5%, 100% { opacity: 1; }
+      }
+      @keyframes cap-s2 {
+        0%, 23% { opacity: 0.36; }
+        25%, 47% { opacity: 1; }
+        49%, 100% { opacity: 0.36; }
+      }
+      @keyframes cap-s3 {
+        0%, 47% { opacity: 0.36; }
+        49%, 75% { opacity: 1; }
+        77%, 100% { opacity: 0.36; }
+      }
+      @keyframes cap-s4 {
+        0%, 75% { opacity: 0.36; }
+        77%, 97% { opacity: 1; }
+        99%, 100% { opacity: 0.36; }
+      }
+      .cap-s1 { animation: cap-s1 16s ease-in-out infinite; }
+      .cap-s2 { animation: cap-s2 16s ease-in-out infinite; }
+      .cap-s3 { animation: cap-s3 16s ease-in-out infinite; }
+      .cap-s4 { animation: cap-s4 16s ease-in-out infinite; }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation: none !important;
+        }
+        .cap-col0, .col1-shift, .cap-col1 { transform: translateX(-148px); }
+        .right-sidebar { transform: translateX(0px); }
+        .empty-slot-group { opacity: 0; }
+        .pane4-group { opacity: 1; }
+        .right-toggle-active { opacity: 1; }
+        .tab-cell4 { opacity: 0.72; }
+        .p1-l2, .p1-l3, .p1-l4, .p1-l5,
+        .p4-ghost-accepted, .p4-out1, .p4-out2, .p4-out3, .p4-out4, .p4-prompt2,
+        .diff-l1, .diff-l2, .diff-l3, .diff-l4 { opacity: 1; }
+        .p4-cmd-typed, .p4-ghost-dim, .badge-midnight, .badge-paper, .badge-obsidian { opacity: 0; }
+      }
+    ]]></style>
+  </defs>
+
+  <!-- Outer Stage Canvas -->
+  <rect x="0" y="0" width="960" height="580" rx="16" fill="#07080B"/>
+  <rect x="0" y="0" width="960" height="580" rx="16" fill="url(#stage-glow)"/>
+  <rect x="0.5" y="0.5" width="959" height="579" rx="15.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
+
+  <!-- Floating EinsTerm Window -->
+  <g filter="url(#win-shadow)">
+    <g clip-path="url(#win-clip)">
+      <!-- App Background -->
+      <rect x="28" y="24" width="904" height="504" class="app-bg"/>
+
+      <!-- ════════════════════════════════════════════════════════════════
+           TOP BAR (y = 24..62, h = 38)
+           ════════════════════════════════════════════════════════════════ -->
+      <rect x="28" y="24" width="904" height="38" class="topbar-bg"/>
+
+      <!-- Far Left: App Menu Button & Left Panel Toggle -->
+      <g transform="translate(38, 33)">
+        <rect x="0" y="0" width="20" height="20" rx="5" fill="#3B82F6" fill-opacity="0.16" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="1"/>
+        <path d="M5.5 7.5 L8.5 10 L5.5 12.5 M10 12.5 H14" fill="none" class="stroke-accent" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M24 8.5 L27 11.5 L30 8.5" fill="none" class="stroke-muted" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Left Sidebar Toggle Icon -->
+        <g transform="translate(42, 2)" opacity="0.72">
+          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="none" class="stroke-muted" stroke-width="1.3"/>
+          <line x1="5.8" y1="1.5" x2="5.8" y2="14.5" class="stroke-muted" stroke-width="1.3"/>
+        </g>
+      </g>
+
+      <!-- Recessed Tab Rail -->
+      <g transform="translate(106, 29)">
+        <rect x="0" y="0" width="246" height="28" rx="7" class="tabrail-bg"/>
+        <rect x="0.5" y="0.5" width="245" height="27" rx="6.5" fill="none" class="bdr" stroke-width="1"/>
+
+        <!-- Active Workspace Tab: einsterm (2x2 Grid Icon) -->
+        <g transform="translate(3, 3)">
+          <rect x="0" y="0" width="106" height="22" rx="5" class="tab-active-bg"/>
+          <rect x="0.5" y="0.5" width="105" height="21" rx="4.5" fill="none" class="bdr" stroke-width="1"/>
+          <!-- WorkspaceGridIcon 2x2 -->
+          <g transform="translate(8, 5)">
+            <rect x="0.5" y="0.5" width="11" height="11" rx="2" fill="none" class="stroke-muted" stroke-width="1.1"/>
+            <rect x="2.3" y="2.3" width="3.2" height="3.2" rx="0.7" class="txt-strong" opacity="0.72"/>
+            <rect x="6.5" y="2.3" width="3.2" height="3.2" rx="0.7" class="txt-strong" opacity="0.72"/>
+            <rect x="2.3" y="6.5" width="3.2" height="3.2" rx="0.7" class="txt-strong" opacity="0.72"/>
+            <g class="tab-cell4">
+              <rect x="6.5" y="6.5" width="3.2" height="3.2" rx="0.7" class="txt-strong"/>
+            </g>
+          </g>
+          <text x="25" y="14.5" font-size="11" font-weight="600" class="sans txt-strong">einsterm</text>
+          <path d="M93 8.5 L97.5 13 M97.5 8.5 L93 13" fill="none" class="stroke-muted" stroke-width="1.15" stroke-linecap="round" opacity="0.55"/>
+        </g>
+
+        <!-- Idle Workspace Tab: api-prod (2x1 Grid Icon) -->
+        <g transform="translate(112, 3)" opacity="0.7">
+          <g transform="translate(8, 5)">
+            <rect x="0.5" y="0.5" width="11" height="11" rx="2" fill="none" class="stroke-muted" stroke-width="1.1"/>
+            <rect x="2.3" y="2.3" width="3.2" height="7.4" rx="0.7" class="txt-muted" opacity="0.55"/>
+            <rect x="6.5" y="2.3" width="3.2" height="7.4" rx="0.7" class="txt-muted" opacity="0.55"/>
+          </g>
+          <text x="25" y="14.5" font-size="11" font-weight="500" class="sans txt-muted">api-prod</text>
+        </g>
+
+        <!-- SplitNewButton [+ | v] -->
+        <g transform="translate(206, 3)">
+          <line x1="0" y1="5" x2="0" y2="17" class="bdr" stroke-width="1"/>
+          <path d="M10 7.5 V14.5 M6.5 11 H13.5" fill="none" class="stroke-muted" stroke-width="1.35" stroke-linecap="round"/>
+          <line x1="20" y1="6" x2="20" y2="16" class="bdr" stroke-width="1"/>
+          <path d="M26 9.5 L29 12.5 L32 9.5" fill="none" class="stroke-muted" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </g>
+
+      <!-- Scene 4 Theme Pill inside TopBar Open Drag Region (never overlaps panes) -->
+      <g transform="translate(580, 31)">
+        <g class="badge-midnight">
+          <rect x="-64" y="0" width="128" height="24" rx="12" fill="#222840" stroke="#3E486B" stroke-width="1"/>
+          <circle cx="-46" cy="12" r="4" fill="#82AAFF"/>
+          <text x="6" y="15.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#C8D3F5" class="sans">Theme · Midnight</text>
+        </g>
+        <g class="badge-paper">
+          <rect x="-56" y="0" width="112" height="24" rx="12" fill="#F1F3F6" stroke="#D4D4D8" stroke-width="1"/>
+          <circle cx="-38" cy="12" r="4" fill="#2563EB"/>
+          <text x="6" y="15.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#18181B" class="sans">Theme · Paper</text>
+        </g>
+        <g class="badge-obsidian">
+          <rect x="-64" y="0" width="128" height="24" rx="12" fill="#1B1F29" stroke="#333A4A" stroke-width="1"/>
+          <circle cx="-46" cy="12" r="4" fill="#60A5FA"/>
+          <text x="6" y="15.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#F4F4F5" class="sans">Theme · Obsidian</text>
+        </g>
+      </g>
+
+      <!-- Far Right: Right Panel Toggle & Window Controls -->
+      <g transform="translate(812, 35)">
+        <!-- Right Sidebar Toggle Icon -->
+        <g transform="translate(0, 0)">
+          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="none" class="stroke-muted" stroke-width="1.3"/>
+          <g class="right-toggle-active">
+            <path d="M10.2 1.5 H12.5 A2 2 0 0 1 14.5 3.5 V12.5 A2 2 0 0 1 12.5 14.5 H10.2 Z" class="txt-accent"/>
+          </g>
+          <line x1="10.2" y1="1.5" x2="10.2" y2="14.5" class="stroke-muted" stroke-width="1.3"/>
+        </g>
+
+        <!-- Subtle Window Controls (-, [], x) -->
+        <g transform="translate(32, 0)" opacity="0.65">
+          <line x1="4" y1="8" x2="12" y2="8" class="stroke-muted" stroke-width="1.25" stroke-linecap="round"/>
+          <rect x="28" y="4" width="8" height="8" rx="1.2" fill="none" class="stroke-muted" stroke-width="1.2"/>
+          <path d="M52 4.5 L59 11.5 M59 4.5 L52 11.5" fill="none" class="stroke-muted" stroke-width="1.25" stroke-linecap="round"/>
+        </g>
+      </g>
+
+      <!-- ════════════════════════════════════════════════════════════════
+           WORKSPACE AREA (x = 28..932, y = 62..528)
+           ════════════════════════════════════════════════════════════════ -->
+      <g clip-path="url(#work-clip)">
+
+        <!-- ── COLUMN 0 (Base x = 38..476, w = 438 -> narrows to 290) ── -->
+        <g id="col0">
+
+          <!-- PANE 1: Top-Left (api · src-tauri) y=72..291 -->
+          <g id="pane1">
+            <rect x="38" y="72" width="438" height="219" rx="10" class="term-bg"/>
+            <!-- Header -->
+            <path d="M48,72 H466 Q476,72 476,82 V102 H38 V82 Q38,72 48,72 Z" class="term-hdr"/>
+            <g class="pane1-focus-ring">
+              <path d="M48,72 H466 Q476,72 476,82 V102 H38 V82 Q38,72 48,72 Z" class="term-hdr-focus"/>
+            </g>
+            <line x1="38" y1="102" x2="476" y2="102" class="bdr" stroke-width="1"/>
+            <rect x="38.5" y="72.5" width="437" height="218" rx="9.5" fill="none" class="bdr" stroke-width="1"/>
+            <g class="pane1-focus-ring">
+              <rect x="38.5" y="72.5" width="437" height="218" rx="9.5" fill="none" class="bdr-focus" stroke-width="1"/>
+            </g>
+
+            <!-- Header Left Title -->
+            <g class="pane1-title-group">
+              <circle cx="52" cy="87" r="3.2" class="syn-green"/>
+              <text x="62" y="90.5" font-size="11" font-weight="600" class="sans txt-strong">api</text>
+              <text x="82" y="90.5" font-size="11" class="sans txt-muted">·</text>
+              <text x="90" y="90.5" font-size="10.5" class="mono txt-muted">~/dev/einsterm/src-tauri</text>
+            </g>
+
+            <!-- Terminal Content (<= 34 chars/line so 290px never clips) -->
+            <g class="mono" font-size="11">
+              <text x="52" y="124" class="txt-accent">❯</text>
+              <text x="65" y="124" class="txt-strong">cargo test --lib</text>
+
+              <g class="p1-l2">
+                <text x="52" y="148" class="txt-muted">running 24 tests</text>
+              </g>
+
+              <g class="p1-l3">
+                <text x="52" y="170" class="txt-primary">test pty::osc_cwd ...</text>
+                <text x="206" y="170" class="syn-green">ok</text>
+              </g>
+              <g class="p1-l4">
+                <text x="52" y="190" class="txt-primary">test git::diff_view ...</text>
+                <text x="220" y="190" class="syn-green">ok</text>
+              </g>
+              <g class="p1-l5">
+                <text x="52" y="216" class="syn-green" font-weight="600">ok.</text>
+                <text x="77" y="216" class="txt-primary">24 passed; 0 failed (0.12s)</text>
+                <text x="52" y="242" class="txt-accent">❯</text>
+                <g class="cursor-blink">
+                  <rect x="65" y="232" width="6.5" height="12.5" rx="1" class="txt-accent"/>
+                </g>
+              </g>
+            </g>
+          </g>
+
+          <!-- PANE 3: Bottom-Left (check · workspace) y=299..518 -->
+          <g id="pane3">
+            <rect x="38" y="299" width="438" height="219" rx="10" class="term-bg"/>
+            <path d="M48,299 H466 Q476,299 476,309 V329 H38 V309 Q38,299 48,299 Z" class="term-hdr"/>
+            <line x1="38" y1="329" x2="476" y2="329" class="bdr" stroke-width="1"/>
+            <rect x="38.5" y="299.5" width="437" height="218" rx="9.5" fill="none" class="bdr" stroke-width="1"/>
+
+            <g opacity="0.65">
+              <circle cx="52" cy="314" r="3" class="syn-green"/>
+              <text x="62" y="317.5" font-size="11" font-weight="600" class="sans txt-strong">check</text>
+              <text x="97" y="317.5" font-size="11" class="sans txt-muted">·</text>
+              <text x="105" y="317.5" font-size="10.5" class="mono txt-muted">~/dev/einsterm</text>
+            </g>
+
+            <g class="mono" font-size="11">
+              <text x="52" y="351" class="txt-accent">❯</text>
+              <text x="65" y="351" class="txt-strong">cargo clippy --all-targets</text>
+              <text x="52" y="375" class="txt-muted">  Checking einsterm v0.1.0</text>
+              <text x="52" y="395" class="syn-green">  Finished</text>
+              <text x="118" y="395" class="txt-primary">dev in 0.84s</text>
+              <text x="52" y="422" class="txt-accent">❯</text>
+              <text x="65" y="422" class="txt-muted">npm run typecheck</text>
+              <text x="52" y="446" class="syn-green">✓</text>
+              <text x="65" y="446" class="txt-primary">0 errors (tsc --noEmit)</text>
+            </g>
+          </g>
+
+          <!-- COL 0 RIGHT-CAP OVERLAY (translates -148px with zero text distortion) -->
+          <g class="cap-col0">
+            <!-- Top-Left Pane Right Cap (x = 446..476, y = 72..291) -->
+            <rect x="446" y="72" width="30" height="219" class="app-bg"/>
+            <path d="M446,72 H466 Q476,72 476,82 V281 Q476,291 466,291 H446 Z" class="term-bg"/>
+            <path d="M446,72 H466 Q476,72 476,82 V102 H446 Z" class="term-hdr"/>
+            <g class="pane1-focus-ring">
+              <path d="M446,72 H466 Q476,72 476,82 V102 H446 Z" class="term-hdr-focus"/>
+            </g>
+            <line x1="446" y1="102" x2="476" y2="102" class="bdr" stroke-width="1"/>
+            <path d="M446,72.5 H466 Q475.5,72.5 475.5,82 V281 Q475.5,290.5 466,290.5 H446" fill="none" class="bdr" stroke-width="1"/>
+            <g class="pane1-focus-ring">
+              <path d="M446,72.5 H466 Q475.5,72.5 475.5,82 V281 Q475.5,290.5 466,290.5 H446" fill="none" class="bdr-focus" stroke-width="1"/>
+            </g>
+            <path d="M458 84 L464 90 M464 84 L458 90" fill="none" class="stroke-muted" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+
+            <!-- Bottom-Left Pane Right Cap (x = 446..476, y = 299..518) -->
+            <rect x="446" y="299" width="30" height="219" class="app-bg"/>
+            <path d="M446,299 H466 Q476,299 476,309 V508 Q476,518 466,518 H446 Z" class="term-bg"/>
+            <path d="M446,299 H466 Q476,299 476,309 V329 H446 Z" class="term-hdr"/>
+            <line x1="446" y1="329" x2="476" y2="329" class="bdr" stroke-width="1"/>
+            <path d="M446,299.5 H466 Q475.5,299.5 475.5,309 V508 Q475.5,517.5 466,517.5 H446" fill="none" class="bdr" stroke-width="1"/>
+            <path d="M458 311 L464 317 M464 311 L458 317" fill="none" class="stroke-muted" stroke-width="1.2" stroke-linecap="round" opacity="0.45"/>
+          </g>
+        </g>
+
+        <!-- ── COLUMN 1 (Base x = 484..922, w = 438 -> shifts -148px to x = 336..626) ── -->
+        <g class="col1-shift">
+          <!-- Attached 8px opaque gutter (x = 476..484) that cleanly masks Col 0's excess -->
+          <rect x="476" y="62.5" width="8" height="465.5" class="app-bg"/>
+
+          <!-- PANE 2: Top-Right (web · frontend) y=72..291 -->
+          <g id="pane2">
+            <rect x="484" y="72" width="438" height="219" rx="10" class="term-bg"/>
+            <path d="M494,72 H912 Q922,72 922,82 V102 H484 V82 Q484,72 494,72 Z" class="term-hdr"/>
+            <line x1="484" y1="102" x2="922" y2="102" class="bdr" stroke-width="1"/>
+            <rect x="484.5" y="72.5" width="437" height="218" rx="9.5" fill="none" class="bdr" stroke-width="1"/>
+
+            <g opacity="0.65">
+              <circle cx="498" cy="87" r="3" class="syn-green"/>
+              <text x="508" y="90.5" font-size="11" font-weight="600" class="sans txt-strong">web</text>
+              <text x="533" y="90.5" font-size="11" class="sans txt-muted">·</text>
+              <text x="541" y="90.5" font-size="10.5" class="mono txt-muted">~/dev/einsterm</text>
+            </g>
+
+            <g class="mono" font-size="11">
+              <text x="498" y="124" class="txt-accent">❯</text>
+              <text x="511" y="124" class="txt-strong">npm run dev</text>
+              <text x="498" y="148" class="syn-green" font-weight="600">VITE v8.4.4</text>
+              <text x="577" y="148" class="txt-muted">ready in 118 ms</text>
+              <text x="498" y="172" class="syn-green">➜</text>
+              <text x="511" y="172" class="txt-primary">Local:</text>
+              <text x="557" y="172" class="syn-cyan">http://localhost:5173/</text>
+              <text x="498" y="196" class="txt-muted">11:58:04 [vite] hmr update</text>
+              <text x="498" y="216" class="syn-amber">  /src/lib/gridMath.ts</text>
+            </g>
+          </g>
+
+          <!-- ROW 1, COL 1: EmptySlotCard (Scene 1) + Spawned Pane 4 (Scenes 2-4) -->
+          <g id="slot-r1c1">
+            <!-- EmptySlotCard -->
+            <g class="empty-slot-group">
+              <rect x="484.5" y="299.5" width="437" height="218" rx="9.5" class="empty-bg" fill-opacity="0.55" stroke-dasharray="5 4" stroke-width="1"/>
+              <rect x="484.5" y="299.5" width="437" height="218" rx="9.5" fill="none" class="bdr" stroke-dasharray="5 4" stroke-width="1"/>
+              <g class="empty-hover-ring">
+                <rect x="484.5" y="299.5" width="437" height="218" rx="9.5" fill="#FFFFFF" fill-opacity="0.035" class="bdr-focus" stroke-dasharray="5 4" stroke-width="1"/>
+              </g>
+
+              <g class="empty-plus-btn">
+                <circle cx="703" cy="396" r="17" class="panel-bg"/>
+                <circle cx="703" cy="396" r="17" fill="none" class="bdr" stroke-width="1"/>
+                <g class="empty-hover-ring">
+                  <circle cx="703" cy="396" r="17" fill="none" class="stroke-accent" stroke-width="1.2"/>
+                </g>
+                <path d="M703 390 V402 M697 396 H709" fill="none" class="stroke-muted" stroke-width="1.5" stroke-linecap="round"/>
+              </g>
+              <text x="703" y="432" text-anchor="middle" font-size="11.5" font-weight="500" class="sans txt-muted">New terminal</text>
+            </g>
+
+            <!-- Spawned Pane 4 (git · einsterm) -->
+            <g class="pane4-group">
+              <rect x="484" y="299" width="438" height="219" rx="10" class="term-bg"/>
+              <path d="M494,299 H912 Q922,299 922,309 V329 H484 V309 Q484,299 494,299 Z" class="term-hdr-focus"/>
+              <line x1="484" y1="329" x2="922" y2="329" class="bdr" stroke-width="1"/>
+              <rect x="484.5" y="299.5" width="437" height="218" rx="9.5" fill="none" class="bdr-focus" stroke-width="1"/>
+
+              <circle cx="498" cy="314" r="3.2" class="syn-green"/>
+              <text x="508" y="317.5" font-size="11" font-weight="600" class="sans txt-strong">git</text>
+              <text x="526" y="317.5" font-size="11" class="sans txt-muted">·</text>
+              <text x="534" y="317.5" font-size="10.5" class="mono txt-muted">~/dev/einsterm</text>
+
+              <g class="mono" font-size="11">
+                <text x="498" y="351" class="txt-accent">❯</text>
+
+                <!-- Typing prefix + inline ghost suggestion (exact font advance via tspan) -->
+                <g class="p4-cmd-typed">
+                  <text x="511" y="351" class="txt-strong">git st</text>
+                </g>
+                <g class="p4-ghost-dim">
+                  <text x="511" y="351" xml:space="preserve"><tspan fill-opacity="0">git st</tspan><tspan class="txt-muted">atus -sb</tspan></text>
+                </g>
+                <g class="p4-ghost-accepted">
+                  <text x="511" y="351" class="txt-strong">git status -sb</text>
+                </g>
+
+                <g class="p4-out1">
+                  <text x="498" y="375" class="syn-cyan">## main...origin/main</text>
+                </g>
+                <g class="p4-out2">
+                  <text x="498" y="396" class="syn-amber"> M</text>
+                  <text x="517" y="396" class="txt-primary">src/lib/gridMath.ts</text>
+                </g>
+                <g class="p4-out3">
+                  <text x="498" y="416" class="syn-amber"> M</text>
+                  <text x="517" y="416" class="txt-primary">src-tauri/src/pty/mod.rs</text>
+                </g>
+                <g class="p4-out4">
+                  <text x="498" y="436" class="syn-green"> A</text>
+                  <text x="517" y="436" class="txt-primary">src/lib/terminalSearch.ts</text>
+                </g>
+                <g class="p4-prompt2">
+                  <text x="498" y="464" class="txt-accent">❯</text>
+                  <g class="cursor-blink">
+                    <rect x="511" y="454" width="6.5" height="12.5" rx="1" class="txt-accent"/>
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+
+          <!-- COL 1 RIGHT-CAP OVERLAY (translates an extra -148px inside col1-shift -> -296px total) -->
+          <g class="cap-col1">
+            <!-- Top-Right Pane Right Cap (x = 892..922, y = 72..291) -->
+            <rect x="892" y="72" width="30" height="219" class="app-bg"/>
+            <path d="M892,72 H912 Q922,72 922,82 V281 Q922,291 912,291 H892 Z" class="term-bg"/>
+            <path d="M892,72 H912 Q922,72 922,82 V102 H892 Z" class="term-hdr"/>
+            <line x1="892" y1="102" x2="922" y2="102" class="bdr" stroke-width="1"/>
+            <path d="M892,72.5 H912 Q921.5,72.5 921.5,82 V281 Q921.5,290.5 912,290.5 H892" fill="none" class="bdr" stroke-width="1"/>
+            <path d="M904 84 L910 90 M910 84 L904 90" fill="none" class="stroke-muted" stroke-width="1.2" stroke-linecap="round" opacity="0.45"/>
+
+            <!-- Bottom-Right Pane Right Cap (x = 892..922, y = 299..518) -->
+            <g class="pane4-group">
+              <rect x="892" y="299" width="30" height="219" class="app-bg"/>
+              <path d="M892,299 H912 Q922,299 922,309 V508 Q922,518 912,518 H892 Z" class="term-bg"/>
+              <path d="M892,299 H912 Q922,299 922,309 V329 H892 Z" class="term-hdr-focus"/>
+              <line x1="892" y1="329" x2="922" y2="329" class="bdr" stroke-width="1"/>
+              <path d="M892,299.5 H912 Q921.5,299.5 921.5,309 V508 Q921.5,517.5 912,517.5 H892" fill="none" class="bdr-focus" stroke-width="1"/>
+              <path d="M904 311 L910 317 M910 311 L904 317" fill="none" class="stroke-muted" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+            </g>
+          </g>
+        </g>
+
+        <!-- ── RIGHT SIDEBAR (c): Changes & Inline Git Diff (x = 636..932, w = 296) ── -->
+        <g class="right-sidebar">
+          <!-- Attached 10px opaque app-bg right pad for Col 1 (x = 626..636) -->
+          <rect x="626" y="62.5" width="10" height="465.5" class="app-bg"/>
+
+          <g clip-path="url(#sidebar-clip)">
+            <rect x="636" y="62.5" width="296" height="465.5" class="panel-bg"/>
+            <line x1="636.5" y1="62.5" x2="636.5" y2="528" class="bdr" stroke-width="1"/>
+
+            <!-- Segmented Control: Changes [3] | Files -->
+            <g transform="translate(646, 72)">
+              <rect x="0" y="0" width="276" height="28" rx="6" class="tabrail-bg"/>
+              <rect x="0.5" y="0.5" width="275" height="27" rx="5.5" fill="none" class="bdr" stroke-width="1"/>
+
+              <rect x="3" y="3" width="135" height="22" rx="4" class="tab-active-bg"/>
+              <rect x="3.5" y="3.5" width="134" height="21" rx="3.5" fill="none" class="bdr" stroke-width="1"/>
+              <text x="58" y="17.5" text-anchor="middle" font-size="11" font-weight="600" class="sans txt-strong">Changes</text>
+              <rect x="91" y="7" width="17" height="14" rx="3.5" fill="#3B82F6" fill-opacity="0.16"/>
+              <text x="99.5" y="17" text-anchor="middle" font-size="9.5" font-weight="600" class="mono txt-accent">3</text>
+
+              <text x="206" y="17.5" text-anchor="middle" font-size="11" font-weight="500" class="sans txt-muted">Files</text>
+            </g>
+            <line x1="636" y1="110" x2="932" y2="110" class="bdr" stroke-width="1"/>
+
+            <!-- Repo & Branch Header -->
+            <g transform="translate(648, 127)">
+              <circle cx="4" cy="3" r="2" fill="none" class="stroke-accent" stroke-width="1.2"/>
+              <circle cx="4" cy="11" r="2" fill="none" class="stroke-accent" stroke-width="1.2"/>
+              <circle cx="11" cy="5" r="2" fill="none" class="stroke-accent" stroke-width="1.2"/>
+              <path d="M4 5 V9 M11 7 C11 9.5 4 9 4 9" fill="none" class="stroke-accent" stroke-width="1.2"/>
+              <text x="19" y="10" font-size="11" font-weight="600" class="sans txt-strong">main</text>
+              <text x="270" y="10" text-anchor="end" font-size="10" class="mono txt-muted">3 modified</text>
+            </g>
+
+            <!-- Changed File Rows -->
+            <g transform="translate(646, 148)">
+              <rect x="0" y="0" width="276" height="25" rx="5" class="tab-active-bg"/>
+              <rect x="0.5" y="0.5" width="275" height="24" rx="4.5" fill="none" class="bdr" stroke-width="1"/>
+              <rect x="8" y="5.5" width="14" height="14" rx="3" fill="#F59E0B" fill-opacity="0.16" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="0.8"/>
+              <text x="15" y="15.5" text-anchor="middle" font-size="9" font-weight="700" class="mono syn-amber">M</text>
+              <text x="29" y="16" font-size="11" font-weight="500" class="mono txt-strong">src/lib/gridMath.ts</text>
+
+              <rect x="8" y="33.5" width="14" height="14" rx="3" fill="#F59E0B" fill-opacity="0.16" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="0.8"/>
+              <text x="15" y="43.5" text-anchor="middle" font-size="9" font-weight="700" class="mono syn-amber">M</text>
+              <text x="29" y="44" font-size="11" class="mono txt-muted">src-tauri/src/pty/mod.rs</text>
+
+              <rect x="8" y="61.5" width="14" height="14" rx="3" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.35" stroke-width="0.8"/>
+              <text x="15" y="71.5" text-anchor="middle" font-size="9" font-weight="700" class="mono syn-green">A</text>
+              <text x="29" y="72" font-size="11" class="mono txt-muted">src/lib/terminalSearch.ts</text>
+            </g>
+
+            <line x1="636" y1="242" x2="932" y2="242" class="bdr" stroke-width="1"/>
+
+            <!-- Inline Editable Diff Viewer -->
+            <g transform="translate(646, 252)">
+              <rect x="0" y="0" width="276" height="264" rx="8" class="term-bg"/>
+              <rect x="0.5" y="0.5" width="275" height="263" rx="7.5" fill="none" class="bdr" stroke-width="1"/>
+
+              <!-- Diff File Header -->
+              <path d="M8,0 H268 Q276,0 276,8 V26 H0 V8 Q0,0 8,0 Z" class="term-hdr"/>
+              <line x1="0" y1="26" x2="276" y2="26" class="bdr" stroke-width="1"/>
+              <text x="10" y="16.5" font-size="10.5" font-weight="600" class="mono txt-primary">gridMath.ts</text>
+              <text x="242" y="16.5" text-anchor="end" font-size="10" class="mono syn-green">+4</text>
+              <text x="266" y="16.5" text-anchor="end" font-size="10" class="mono syn-rose">-1</text>
+
+              <!-- Diff Hunk & Lines (<= 33 chars/line) -->
+              <g class="mono" font-size="10.2">
+                <text x="10" y="46" class="txt-accent" opacity="0.85">@@ -42,5 +42,7 @@</text>
+                <text x="10" y="68" class="txt-muted"> 42  export function clampStep(</text>
+                <text x="10" y="88" class="txt-muted"> 43    const next = cur + delta;</text>
+
+                <!-- Removed Line -->
+                <g class="diff-l1">
+                  <rect x="1" y="96" width="274" height="20" fill="#F43F5E" fill-opacity="0.13"/>
+                  <rect x="1" y="96" width="2.5" height="20" class="syn-rose"/>
+                  <text x="10" y="110" class="syn-rose">-44    return Math.min(next, max);</text>
+                </g>
+
+                <!-- Added Lines -->
+                <g class="diff-l2">
+                  <rect x="1" y="118" width="274" height="20" fill="#10B981" fill-opacity="0.13"/>
+                  <rect x="1" y="118" width="2.5" height="20" class="syn-green"/>
+                  <text x="10" y="132" class="syn-green">+44    if (overlapsGrid(next)) {</text>
+                </g>
+                <g class="diff-l3">
+                  <rect x="1" y="138" width="274" height="20" fill="#10B981" fill-opacity="0.13"/>
+                  <rect x="1" y="138" width="2.5" height="20" class="syn-green"/>
+                  <text x="10" y="152" class="syn-green">+45      return cur;</text>
+                </g>
+                <g class="diff-l4">
+                  <rect x="1" y="158" width="274" height="20" fill="#10B981" fill-opacity="0.13"/>
+                  <rect x="1" y="158" width="2.5" height="20" class="syn-green"/>
+                  <text x="10" y="172" class="syn-green">+46    }</text>
+                  <rect x="1" y="178" width="274" height="20" fill="#10B981" fill-opacity="0.13"/>
+                  <rect x="1" y="178" width="2.5" height="20" class="syn-green"/>
+                  <text x="10" y="192" class="syn-green">+47    return clamp(next, 1, max);</text>
+                </g>
+
+                <text x="10" y="216" class="txt-muted"> 48  }</text>
+                <text x="10" y="236" class="txt-muted"> 49</text>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- TopBar Bottom Divider (drawn above workspace clip for unbroken 1px stroke) -->
+      <line x1="28" y1="62" x2="932" y2="62" class="bdr" stroke-width="1"/>
+
+      <!-- Crisp Outer Window Border -->
+      <rect x="28.5" y="24.5" width="903" height="503" rx="11.5" fill="none" class="bdr" stroke-width="1"/>
+    </g>
+  </g>
+
+  <!-- ════════════════════════════════════════════════════════════════
+       BOTTOM CAPTION RAIL (y = 540..570)
+       ════════════════════════════════════════════════════════════════ -->
+  <g transform="translate(480, 554)" class="sans" font-size="11.5" font-weight="500">
+    <g class="cap-s1">
+      <circle cx="-238" cy="-3.5" r="2.5" fill="#60A5FA"/>
+      <text x="-229" y="0" fill="#E4E4E7">Discrete Grid</text>
+    </g>
+    <text x="-140" y="0" fill="#52525B">·</text>
+    <g class="cap-s2">
+      <circle cx="-125" cy="-3.5" r="2.5" fill="#60A5FA"/>
+      <text x="-116" y="0" fill="#E4E4E7">Zero-Reflow Spawn</text>
+    </g>
+    <text x="4" y="0" fill="#52525B">·</text>
+    <g class="cap-s3">
+      <circle cx="19" cy="-3.5" r="2.5" fill="#60A5FA"/>
+      <text x="28" y="0" fill="#E4E4E7">Inline Git Diff</text>
+    </g>
+    <text x="119" y="0" fill="#52525B">·</text>
+    <g class="cap-s4">
+      <circle cx="134" cy="-3.5" r="2.5" fill="#60A5FA"/>
+      <text x="143" y="0" fill="#E4E4E7">Synced Themes</text>
+    </g>
+  </g>
+</svg>
